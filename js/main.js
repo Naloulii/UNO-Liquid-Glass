@@ -1,0 +1,714 @@
+// Main controller for UNO Liquid Glass (Online 2-8 players & Solo vs IA)
+import { COLOR_LABELS_FR } from "../shared/uno.js";
+import { createNetClient } from "./net.js";
+import { createAudio } from "./audio.js";
+import { renderCardHTML } from "./cards.js";
+
+const STORAGE = {
+  theme: "ulg_theme",
+  name: "ulg_player_name",
+  session: "ulg_online_session"
+};
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+const audio = createAudio();
+const net = createNetClient();
+
+let currentTheme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+let lobbyMode = "online";
+let soloCount = 4;
+let myPlayerId = null;
+let myRole = "player";
+let roomCode = null;
+let roomState = null;
+let pendingWildCardId = null;
+let activeTab = "log";
+let unreadChat = 0;
+let lastChatCount = 0;
+let shownRoundOverFor = null;
+
+// Render decorative card back on draw deck immediately
+$("deck-top-card").innerHTML = renderCardHTML(null, { isBack: true });
+
+// ============================================================
+// Helpers
+// ============================================================
+
+let toastTimer = null;
+function showToast(msg, dur = 2600) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), dur);
+}
+
+function applyTheme(theme) {
+  currentTheme = theme === "dark" ? "dark" : "light";
+  if (currentTheme === "dark") document.documentElement.dataset.theme = "dark";
+  else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem(STORAGE.theme, currentTheme); } catch {}
+  const icon = currentTheme === "dark" ? "☀️" : "🌙";
+  $("btn-theme-toggle").textContent = icon;
+  $("btn-lobby-theme").textContent = icon;
+}
+
+function applySoundIcon() {
+  const icon = audio.isMuted() ? "🔇" : "🔊";
+  $("btn-sound-toggle").textContent = icon;
+  $("btn-lobby-sound").textContent = icon;
+}
+
+function saveSession(data) {
+  try { sessionStorage.setItem(STORAGE.session, JSON.stringify(data)); } catch {}
+}
+function loadSession() {
+  try {
+    const raw = sessionStorage.getItem(STORAGE.session);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function clearSession() {
+  try { sessionStorage.removeItem(STORAGE.session); } catch {}
+}
+
+function getInviteUrl() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("room");
+  if (roomCode && net.getMode() === "online") url.searchParams.set("room", roomCode);
+  return url.toString();
+}
+
+async function copyInviteLink() {
+  try {
+    await navigator.clipboard.writeText(getInviteUrl());
+    showToast(`Lien copié ! (${roomCode})`);
+  } catch {
+    showToast(`Code : ${roomCode}`);
+  }
+}
+
+function getPlayerName() {
+  const val = $("input-player-name").value.trim();
+  try { if (val) localStorage.setItem(STORAGE.name, val); } catch {}
+  return val || "Joueur";
+}
+
+function showLobbyError(msg) {
+  const el = $("lobby-error");
+  if (!msg) {
+    el.classList.add("hidden");
+    el.textContent = "";
+  } else {
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+}
+
+function renderServerStatus(status) {
+  const dot = $("server-dot");
+  const txt = $("server-status-text");
+  dot.className = "server-dot";
+  if (status === "waking") {
+    dot.classList.add("waking");
+    txt.textContent = "Réveil du serveur Render…";
+  } else if (status === "offline") {
+    dot.classList.add("offline");
+    txt.textContent = "Serveur hors ligne (mode Solo dispo)";
+  } else {
+    txt.textContent = "Serveur en ligne prêt";
+  }
+}
+
+// ============================================================
+// Render Waiting Room
+// ============================================================
+
+function renderWaitingRoom() {
+  if (!roomState || roomState.phase !== "lobby") return;
+  $("lobby-overlay").classList.remove("hidden");
+  $("lobby-entry").classList.add("hidden");
+  $("lobby-waiting").classList.remove("hidden");
+
+  const isHost = myPlayerId === roomState.hostId;
+  $("waiting-code-display").textContent = roomState.code;
+  $("chk-waiting-stack").checked = Boolean(roomState.stackDraw);
+  $("chk-waiting-stack").disabled = !isHost;
+  $("btn-add-bot").classList.toggle("hidden", !isHost || roomState.members.length >= 8);
+  $("btn-start-online").classList.toggle("hidden", !isHost);
+  $("btn-start-online").disabled = roomState.members.length < 2;
+
+  $("waiting-players").innerHTML = roomState.members
+    .map((m) => {
+      const badge = m.id === roomState.hostId ? "👑 Hôte" : m.isBot ? "🤖 Bot" : m.connected ? "● Prêt" : "○ Déco";
+      const removeBtn = isHost && m.isBot
+        ? `<button type="button" class="btn btn-ghost btn-sm btn-rm-bot" data-bot-id="${m.id}">✕</button>`
+        : "";
+      return `<div class="wp-row"><span>${escapeHtml(m.name)}</span><span style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:var(--ink-soft);">${badge}${removeBtn}</span></div>`;
+    })
+    .join("");
+
+  document.querySelectorAll(".btn-rm-bot").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      audio.playClick();
+      net.removeBot(btn.dataset.botId);
+    });
+  });
+}
+
+// ============================================================
+// Render Active Game Table
+// ============================================================
+
+function renderGame() {
+  const g = roomState?.game;
+  if (!g) return;
+
+  $("lobby-overlay").classList.add("hidden");
+  document.documentElement.dataset.activeColor = g.activeColor || "blue";
+
+  // Topbar pills
+  const isOnline = net.getMode() === "online" && Boolean(roomCode);
+  $("btn-copy-room").classList.toggle("hidden", !isOnline);
+  if (isOnline) $("hud-room-code").textContent = roomCode;
+
+  $("hud-color-orb").className = `color-orb ${g.activeColor}`;
+  $("hud-color-label").textContent = COLOR_LABELS_FR[g.activeColor] || g.activeColor;
+  $("hud-dir-arrow").textContent = g.direction === 1 ? "↻" : "↺";
+  $("hud-round-badge").textContent = `Manche ${g.roundNumber}`;
+
+  // Arena halo direction
+  $("arena-halo").classList.toggle("reverse", g.direction === -1);
+
+  // Opponents
+  const opps = g.players.filter((p) => p.id !== myPlayerId);
+  $("opponents-bar").innerHTML = opps
+    .map((p) => {
+      const isTurn = g.status === "playing" && g.currentPlayerId === p.id;
+      const isVuln = g.unoVulnerableId === p.id && p.cardCount === 1;
+      const initials = (p.name || "?").slice(0, 1).toUpperCase();
+      return `
+        <div class="opp-card glass-surface${isTurn ? " active-turn" : ""}${isVuln ? " vulnerable" : ""}">
+          <div class="opp-avatar">${escapeHtml(initials)}</div>
+          <div class="opp-info">
+            <span class="opp-name">${escapeHtml(p.name)} ${p.isBot ? "🤖" : ""} ${p.calledUno && p.cardCount === 1 ? '<span class="uno-mini-tag">UNO</span>' : ""}</span>
+            <span class="opp-sub">${p.score} pts</span>
+          </div>
+          <div class="opp-cards-badge" title="${p.cardCount} carte(s)">${p.cardCount}</div>
+        </div>`;
+    })
+    .join("");
+
+  // Draw deck
+  const isMyTurn = g.status === "playing" && myRole === "player" && g.currentPlayerId === myPlayerId;
+  $("deck-count").textContent = String(g.deckCount);
+  $("btn-draw-deck").disabled = !isMyTurn || Boolean(g.drawnPlayableCardId);
+  const penBadge = $("penalty-badge");
+  if (g.pendingDraw > 0) {
+    penBadge.textContent = `+${g.pendingDraw}`;
+    penBadge.classList.remove("hidden");
+  } else {
+    penBadge.classList.add("hidden");
+  }
+
+  // Discard pile (up to top 3)
+  const top = g.topDiscard || [];
+  $("discard-pile").innerHTML = top
+    .map((card, i) => {
+      const slot = top.length - 1 - i; // 0 = top
+      const cls = slot === 0 ? "d-2" : slot === 1 ? "d-1" : "d-0";
+      return renderCardHTML(card, { extraClass: cls });
+    })
+    .join("");
+
+  // Action ticker
+  $("action-ticker").textContent = g.lastAction?.text || "À vous de jouer !";
+
+  // Contextual action pills
+  const me = g.players.find((p) => p.id === myPlayerId);
+  $("btn-pass-turn").classList.toggle("hidden", !(isMyTurn && g.drawnPlayableCardId));
+
+  const canCallUno =
+    g.status === "playing" &&
+    myRole === "player" &&
+    me &&
+    me.cardCount <= 2 &&
+    !me.calledUno;
+  $("btn-call-uno").classList.toggle("hidden", !canCallUno);
+
+  const canCounterUno =
+    g.status === "playing" &&
+    myRole === "player" &&
+    Boolean(g.unoVulnerableId) &&
+    g.unoVulnerableId !== myPlayerId;
+  $("btn-counter-uno").classList.toggle("hidden", !canCounterUno);
+
+  // My status row
+  if (me) {
+    $("my-name").textContent = me.name;
+    $("my-score").textContent = `${me.score} pts`;
+    $("my-turn-dot").classList.toggle("active", isMyTurn);
+    $("my-uno-tag").classList.toggle("hidden", !(me.calledUno && me.cardCount <= 2));
+  }
+  const hint = $("my-turn-hint");
+  if (g.status !== "playing") {
+    hint.textContent = "Manche terminée";
+  } else if (isMyTurn) {
+    if (g.pendingDraw > 0) {
+      hint.textContent = g.playableIds.length > 0 ? `Cumulez ou piochez +${g.pendingDraw}` : `Piochez +${g.pendingDraw} !`;
+    } else if (g.drawnPlayableCardId) {
+      hint.textContent = "Jouez la carte piochée ou passez";
+    } else {
+      hint.textContent = "C'est votre tour !";
+    }
+  } else {
+    const cur = g.players.find((p) => p.id === g.currentPlayerId);
+    hint.textContent = cur ? `Tour de ${cur.name}…` : "";
+  }
+
+  // Player Hand (sort nicely by color then value for readability)
+  const colorOrder = { red: 0, blue: 1, green: 2, yellow: 3, wild: 4 };
+  const playableSet = new Set(g.playableIds || []);
+  const sortedHand = [...(g.myHand || [])].sort((a, b) => {
+    const dc = (colorOrder[a.color] ?? 9) - (colorOrder[b.color] ?? 9);
+    if (dc !== 0) return dc;
+    return String(a.value).localeCompare(String(b.value));
+  });
+
+  const handEl = $("player-hand");
+  handEl.innerHTML = sortedHand
+    .map((card) => {
+      const playable = isMyTurn && playableSet.has(card.id);
+      const dimmed = isMyTurn && !playableSet.has(card.id);
+      return renderCardHTML(card, { playable, dimmed });
+    })
+    .join("");
+
+  // Dynamic card overlap for large hands
+  const count = sortedHand.length;
+  const isMobile = window.innerWidth <= 600;
+  const overlap = count <= 5 ? (isMobile ? -18 : -10) : count <= 9 ? (isMobile ? -32 : -28) : isMobile ? -44 : -42;
+  handEl.querySelectorAll(".uno-card").forEach((el, idx) => {
+    el.style.marginLeft = idx === 0 ? "0px" : `${overlap}px`;
+    el.addEventListener("click", () => {
+      const cardId = el.dataset.cardId;
+      if (!isMyTurn || !playableSet.has(cardId)) return;
+      if (el.dataset.color === "wild") {
+        audio.playClick();
+        pendingWildCardId = cardId;
+        $("color-modal").classList.remove("hidden");
+      } else {
+        net.play(cardId, null, (res) => {
+          if (!res?.ok && res?.error) showToast(res.error);
+        });
+      }
+    });
+  });
+
+  // Sidepanel Log
+  const logList = $("log-list");
+  if (!g.log || g.log.length === 0) {
+    logList.innerHTML = `<div class="empty-hint">Les actions s'afficheront ici.</div>`;
+  } else {
+    logList.innerHTML = g.log
+      .map((l) => `<div class="log-item ${l.type || ""}">${escapeHtml(l.text)}</div>`)
+      .join("");
+    logList.scrollTop = logList.scrollHeight;
+  }
+
+  // Chat
+  renderChat();
+
+  // Round over modal
+  renderRoundOverModal();
+}
+
+function renderChat() {
+  const isOnline = net.getMode() === "online";
+  $("chat-form").classList.toggle("hidden", !isOnline);
+  const box = $("chat-messages");
+  if (!isOnline) {
+    box.innerHTML = `<div class="empty-hint">Chat disponible en partie en ligne.</div>`;
+    $("chat-unread").classList.add("hidden");
+    return;
+  }
+  const msgs = roomState?.chat || [];
+  if (msgs.length > lastChatCount && activeTab !== "chat") {
+    unreadChat += msgs.slice(lastChatCount).filter((m) => m.type === "user").length;
+  }
+  lastChatCount = msgs.length;
+  const badge = $("chat-unread");
+  if (unreadChat > 0 && activeTab !== "chat") {
+    badge.textContent = String(unreadChat);
+    badge.classList.remove("hidden");
+  } else {
+    badge.classList.add("hidden");
+  }
+  if (msgs.length === 0) {
+    box.innerHTML = `<div class="empty-hint">Aucun message.</div>`;
+    return;
+  }
+  box.innerHTML = msgs
+    .map((m) =>
+      m.type === "system"
+        ? `<div class="chat-msg system">${escapeHtml(m.text)}</div>`
+        : `<div class="chat-msg"><span class="chat-sender">${escapeHtml(m.sender)}:</span>${escapeHtml(m.text)}</div>`
+    )
+    .join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderRoundOverModal() {
+  const g = roomState?.game;
+  if (!g || g.status !== "finished") {
+    shownRoundOverFor = null;
+    $("roundover-modal").classList.add("hidden");
+    return;
+  }
+  const sig = `${roomCode}:${g.roundNumber}:${g.winnerId}`;
+  if (shownRoundOverFor === sig) return;
+  shownRoundOverFor = sig;
+
+  const winner = g.players.find((p) => p.id === g.winnerId);
+  const iWon = g.winnerId === myPlayerId;
+  $("roundover-icon").textContent = iWon ? "🏆" : "🎉";
+  $("roundover-title").textContent = iWon ? "Victoire !" : `${winner?.name || "Joueur"} gagne !`;
+  $("roundover-subtitle").textContent = `+${g.roundPoints} points remportés sur la manche ${g.roundNumber}`;
+
+  const sorted = [...g.players].sort((a, b) => b.score - a.score);
+  $("roundover-scoreboard").innerHTML = sorted
+    .map(
+      (p) =>
+        `<div class="score-row${p.id === g.winnerId ? " winner" : ""}"><span>${escapeHtml(p.name)}</span><span>${p.score} pts</span></div>`
+    )
+    .join("");
+
+  $("btn-next-round").classList.toggle("hidden", myRole === "spectator");
+  if (iWon) audio.playWin();
+  else audio.playLose();
+  $("roundover-modal").classList.remove("hidden");
+}
+
+// ============================================================
+// Network Events
+// ============================================================
+
+net.on("server_status", ({ status }) => renderServerStatus(status));
+
+net.on("game_event", ({ event }) => {
+  if (event === "play" || event === "start") audio.playCard();
+  else if (event === "draw_playable" || event === "draw_pass") audio.playDraw();
+  else if (event === "action") audio.playAction();
+  else if (event === "wild") audio.playWild();
+  else if (event === "penalty" || event === "penalty_draw") audio.playPenalty();
+  else if (event === "uno") audio.playUno();
+});
+
+net.on("state_update", (state) => {
+  roomState = state;
+  roomCode = state.code;
+  if (state.phase === "lobby") {
+    renderWaitingRoom();
+  } else {
+    renderGame();
+  }
+});
+
+net.on("disconnect", () => {
+  if (net.getMode() === "online" && roomState) {
+    showToast("Connexion perdue… reconnexion");
+  }
+});
+
+// ============================================================
+// Event Wiring
+// ============================================================
+
+function returnToLobby() {
+  net.leave();
+  clearSession();
+  roomState = null;
+  roomCode = null;
+  pendingWildCardId = null;
+  shownRoundOverFor = null;
+  lastChatCount = 0;
+  unreadChat = 0;
+  $("color-modal").classList.add("hidden");
+  $("roundover-modal").classList.add("hidden");
+  $("lobby-waiting").classList.add("hidden");
+  $("lobby-entry").classList.remove("hidden");
+  $("lobby-overlay").classList.remove("hidden");
+  $("sidepanel").classList.remove("open");
+}
+
+// Mode switcher
+document.querySelectorAll(".seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    audio.playClick();
+    lobbyMode = btn.dataset.mode;
+    document.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    $("online-actions").classList.toggle("hidden", lobbyMode !== "online");
+    $("solo-actions").classList.toggle("hidden", lobbyMode !== "solo");
+    $("field-solo-count").classList.toggle("hidden", lobbyMode !== "solo");
+    showLobbyError("");
+  });
+});
+
+// Solo count pills
+document.querySelectorAll("#solo-count-choices .choice-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    audio.playClick();
+    soloCount = Number(btn.dataset.count) || 4;
+    document.querySelectorAll("#solo-count-choices .choice-pill").forEach((b) => b.classList.toggle("active", b === btn));
+  });
+});
+
+// Create room
+$("btn-create-room").addEventListener("click", () => {
+  audio.playClick();
+  showLobbyError("");
+  const btn = $("btn-create-room");
+  btn.disabled = true;
+  btn.textContent = "Connexion…";
+  const playerName = getPlayerName();
+  const stackDraw = $("chk-stack-draw").checked;
+
+  net.createRoom({ playerName, stackDraw }, (res) => {
+    btn.disabled = false;
+    btn.textContent = "Créer un salon";
+    if (!res?.ok) {
+      showLobbyError(res?.error || "Impossible de créer le salon.");
+      return;
+    }
+    myPlayerId = res.playerId;
+    myRole = res.role;
+    roomCode = res.code;
+    roomState = res.state;
+    saveSession({ code: res.code, token: res.token, playerName });
+    renderWaitingRoom();
+  });
+});
+
+// Join room
+function doJoinRoom(codeInput, token = null) {
+  const code = String(codeInput || "").trim().toUpperCase();
+  if (code.length < 4) {
+    showLobbyError("Entrez un code de salon valide.");
+    return;
+  }
+  showLobbyError("");
+  const btn = $("btn-join-room");
+  btn.disabled = true;
+  btn.textContent = "Connexion…";
+  const playerName = getPlayerName();
+
+  net.joinRoom({ code, playerName, token }, (res) => {
+    btn.disabled = false;
+    btn.textContent = "Rejoindre";
+    if (!res?.ok) {
+      showLobbyError(res?.error || "Impossible de rejoindre ce salon.");
+      if (token) {
+        clearSession();
+        $("rejoin-banner").classList.add("hidden");
+      }
+      return;
+    }
+    myPlayerId = res.playerId;
+    myRole = res.role;
+    roomCode = res.code;
+    roomState = res.state;
+    if (res.token) saveSession({ code: res.code, token: res.token, playerName });
+    if (res.state.phase === "lobby") renderWaitingRoom();
+    else renderGame();
+  });
+}
+
+$("btn-join-room").addEventListener("click", () => {
+  audio.playClick();
+  doJoinRoom($("input-room-code").value);
+});
+$("input-room-code").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    doJoinRoom($("input-room-code").value);
+  }
+});
+
+// Waiting room controls
+$("btn-waiting-copy").addEventListener("click", copyInviteLink);
+$("btn-copy-room").addEventListener("click", copyInviteLink);
+$("btn-add-bot").addEventListener("click", () => {
+  audio.playClick();
+  net.addBot();
+});
+$("chk-waiting-stack").addEventListener("change", (e) => {
+  net.toggleOption({ stackDraw: e.target.checked });
+});
+$("btn-start-online").addEventListener("click", () => {
+  audio.playClick();
+  net.startGame((res) => {
+    if (!res?.ok && res?.error) showLobbyError(res.error);
+  });
+});
+$("btn-leave-waiting").addEventListener("click", () => {
+  audio.playClick();
+  returnToLobby();
+});
+
+// Start Solo
+$("btn-start-solo").addEventListener("click", () => {
+  audio.playClick();
+  const res = net.startSolo({
+    playerName: getPlayerName(),
+    totalPlayers: soloCount,
+    stackDraw: $("chk-stack-draw").checked
+  });
+  myPlayerId = res.playerId;
+  myRole = res.role;
+  roomCode = "SOLO";
+  roomState = res.state;
+  renderGame();
+});
+
+// Arena actions
+$("btn-draw-deck").addEventListener("click", () => {
+  net.draw((res) => {
+    if (!res?.ok && res?.error) showToast(res.error);
+  });
+});
+$("btn-pass-turn").addEventListener("click", () => {
+  audio.playClick();
+  net.pass();
+});
+$("btn-call-uno").addEventListener("click", () => {
+  net.uno((res) => {
+    if (res?.ok) showToast("UNO !");
+  });
+});
+$("btn-counter-uno").addEventListener("click", () => {
+  net.counterUno(roomState?.game?.unoVulnerableId, (res) => {
+    if (res?.ok) showToast("Contre-UNO réussi ! +2 cartes.");
+  });
+});
+
+// Wild color picker modal
+document.querySelectorAll("#color-modal .color-orb-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!pendingWildCardId) return;
+    const cardId = pendingWildCardId;
+    const color = btn.dataset.color;
+    pendingWildCardId = null;
+    $("color-modal").classList.add("hidden");
+    net.play(cardId, color, (res) => {
+      if (!res?.ok && res?.error) showToast(res.error);
+    });
+  });
+});
+$("btn-color-cancel").addEventListener("click", () => {
+  pendingWildCardId = null;
+  $("color-modal").classList.add("hidden");
+});
+
+// Round over actions
+$("btn-next-round").addEventListener("click", () => {
+  audio.playClick();
+  shownRoundOverFor = null;
+  $("roundover-modal").classList.add("hidden");
+  net.nextRound();
+});
+$("btn-roundover-lobby").addEventListener("click", () => {
+  audio.playClick();
+  returnToLobby();
+});
+
+// Toolbar utilities
+$("btn-back-lobby").addEventListener("click", () => {
+  audio.playClick();
+  returnToLobby();
+});
+const toggleTheme = () => {
+  audio.playClick();
+  applyTheme(currentTheme === "dark" ? "light" : "dark");
+};
+$("btn-theme-toggle").addEventListener("click", toggleTheme);
+$("btn-lobby-theme").addEventListener("click", toggleTheme);
+const toggleSound = () => {
+  audio.toggleMute();
+  applySoundIcon();
+};
+$("btn-sound-toggle").addEventListener("click", toggleSound);
+$("btn-lobby-sound").addEventListener("click", toggleSound);
+
+// Mobile sidepanel
+$("btn-panel-toggle").addEventListener("click", () => $("sidepanel").classList.toggle("open"));
+$("btn-panel-close").addEventListener("click", () => $("sidepanel").classList.remove("open"));
+
+// Tabs & chat
+document.querySelectorAll(".panel-tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    audio.playClick();
+    activeTab = tab.dataset.tab;
+    document.querySelectorAll(".panel-tab").forEach((t) => t.classList.toggle("active", t === tab));
+    $("pane-log").classList.toggle("hidden", activeTab !== "log");
+    $("pane-chat").classList.toggle("hidden", activeTab !== "chat");
+    if (activeTab === "chat") {
+      unreadChat = 0;
+      $("chat-unread").classList.add("hidden");
+    }
+  });
+});
+
+$("chat-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $("chat-input");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  net.sendChat(text);
+});
+
+// ============================================================
+// Init Preferences & URL ?room=
+// ============================================================
+
+try {
+  const savedName = localStorage.getItem(STORAGE.name);
+  if (savedName) $("input-player-name").value = savedName;
+} catch {}
+
+applyTheme(currentTheme);
+applySoundIcon();
+renderServerStatus(net.getServerStatus());
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("room")) {
+  $("input-room-code").value = params.get("room").toUpperCase().slice(0, 6);
+}
+
+const savedSession = loadSession();
+if (savedSession?.code && savedSession?.token) {
+  $("rejoin-code").textContent = savedSession.code;
+  $("rejoin-banner").classList.remove("hidden");
+  $("btn-rejoin").addEventListener("click", () => {
+    audio.playClick();
+    doJoinRoom(savedSession.code, savedSession.token);
+  });
+  $("btn-rejoin-dismiss").addEventListener("click", () => {
+    audio.playClick();
+    clearSession();
+    $("rejoin-banner").classList.add("hidden");
+  });
+}
+
+window.addEventListener("resize", () => {
+  if (roomState?.game) renderGame();
+});

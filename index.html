@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="fr" data-active-color="blue">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <title>UNO Liquid Glass — Multijoueur en ligne</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=1" />
+  <script>
+    try {
+      if (localStorage.getItem("ulg_theme") === "dark") {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch {}
+  </script>
+  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <!-- Animated Liquid Aurora Mesh Backdrop (tints smoothly with active UNO color) -->
+  <div class="liquid-backdrop" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="orb orb-4"></div>
+  </div>
+
+  <!-- ===================================================================
+       GAME TABLE STAGE
+       =================================================================== -->
+  <main id="game-stage" class="game-stage">
+    <!-- Floating Top Liquid Glass Toolbar -->
+    <header class="hud-topbar">
+      <div class="topbar-group glass-pill">
+        <button type="button" class="icon-btn" id="btn-back-lobby" title="Menu principal" aria-label="Menu principal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="brand-badge">
+          <span class="brand-chip">UNO</span>
+        </div>
+        <button type="button" class="room-code-pill hidden" id="btn-copy-room" title="Copier le lien d'invitation">
+          <span id="hud-room-code">------</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <span class="status-pill" id="hud-color-pill">
+          <span class="color-orb blue" id="hud-color-orb"></span>
+          <span id="hud-color-label">Bleu</span>
+          <span class="dir-arrow" id="hud-dir-arrow" title="Sens du jeu">↻</span>
+        </span>
+      </div>
+
+      <div class="topbar-group glass-pill">
+        <span class="round-badge" id="hud-round-badge">Manche 1</span>
+        <button type="button" class="icon-btn" id="btn-sound-toggle" title="Son" aria-label="Son">🔊</button>
+        <button type="button" class="icon-btn" id="btn-theme-toggle" title="Mode sombre / clair" aria-label="Thème">🌙</button>
+        <button type="button" class="icon-btn mobile-only" id="btn-panel-toggle" title="Journal & Chat" aria-label="Ouvrir le panneau">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Opponents Arc -->
+    <section id="opponents-bar" class="opponents-bar" aria-label="Adversaires"></section>
+
+    <!-- Center Glass Arena (Draw Deck + Direction Halo + Discard Pile) -->
+    <section class="center-arena">
+      <div class="arena-halo" id="arena-halo" aria-hidden="true"></div>
+
+      <div class="table-center">
+        <!-- Draw Deck -->
+        <button type="button" class="deck-pile" id="btn-draw-deck" title="Piocher une carte" aria-label="Piocher une carte">
+          <div class="deck-shadow-layer l1"></div>
+          <div class="deck-shadow-layer l2"></div>
+          <div id="deck-top-card"></div>
+          <span class="deck-count-pill glass-pill" id="deck-count">108</span>
+          <span class="penalty-badge hidden" id="penalty-badge">+2</span>
+        </button>
+
+        <!-- Discard Pile -->
+        <div class="discard-pile" id="discard-pile" aria-label="Défausse"></div>
+      </div>
+
+      <!-- Last Action Ticker -->
+      <div class="action-ticker glass-pill" id="action-ticker">
+        En attente du lancement…
+      </div>
+
+      <!-- Floating Contextual Action Pills -->
+      <div class="arena-actions">
+        <button type="button" class="btn btn-glass hidden" id="btn-pass-turn">Garder &amp; Passer</button>
+        <button type="button" class="btn btn-uno hidden" id="btn-call-uno">UNO !</button>
+        <button type="button" class="btn btn-counter-uno hidden" id="btn-counter-uno">Contre-UNO ! (+2)</button>
+      </div>
+    </section>
+
+    <!-- Player Hand Dock -->
+    <footer class="hand-dock">
+      <div class="my-status-row">
+        <div class="my-pill glass-pill" id="my-pill">
+          <span class="my-turn-dot" id="my-turn-dot"></span>
+          <span class="my-name" id="my-name">Vous</span>
+          <span class="my-score" id="my-score">0 pts</span>
+          <span class="my-uno-tag hidden" id="my-uno-tag">UNO !</span>
+        </div>
+        <span class="my-turn-hint glass-pill" id="my-turn-hint"></span>
+      </div>
+      <div class="hand-scroll">
+        <div class="hand-fan" id="player-hand" aria-label="Votre main"></div>
+      </div>
+    </footer>
+
+    <!-- Floating Side Panel: Live Log & Chat -->
+    <aside class="hud-sidepanel glass-surface" id="sidepanel">
+      <div class="panel-tabs">
+        <button type="button" class="panel-tab active" data-tab="log" id="tab-log">Journal</button>
+        <button type="button" class="panel-tab" data-tab="chat" id="tab-chat">Chat <span class="unread-badge hidden" id="chat-unread">0</span></button>
+        <button type="button" class="icon-btn panel-close mobile-only" id="btn-panel-close" aria-label="Fermer">✕</button>
+      </div>
+
+      <div class="panel-body" id="pane-log">
+        <div class="log-list" id="log-list">
+          <div class="empty-hint">Les actions s'afficheront ici.</div>
+        </div>
+      </div>
+
+      <div class="panel-body hidden" id="pane-chat">
+        <div class="chat-messages" id="chat-messages">
+          <div class="empty-hint">Chat disponible en partie en ligne.</div>
+        </div>
+        <form class="chat-form" id="chat-form">
+          <input type="text" id="chat-input" class="glass-input" placeholder="Écrire un message…" maxlength="200" autocomplete="off" />
+          <button type="submit" class="btn btn-primary btn-sm">Envoyer</button>
+        </form>
+      </div>
+    </aside>
+
+    <!-- Toast -->
+    <div id="toast" class="toast glass-pill hidden" role="status" aria-live="polite"></div>
+  </main>
+
+  <!-- ===================================================================
+       LOBBY OVERLAY (Welcome + Online Waiting Room)
+       =================================================================== -->
+  <div id="lobby-overlay" class="lobby-overlay">
+    <div class="lobby-card glass-surface">
+      <div class="lobby-header">
+        <div class="lobby-logo" aria-hidden="true"><span>UNO</span></div>
+        <div class="lobby-title-block">
+          <h1>UNO Liquid Glass</h1>
+          <p>Multijoueur en ligne · Solo vs IA</p>
+        </div>
+        <div class="lobby-header-actions">
+          <button type="button" class="icon-btn" id="btn-lobby-sound" title="Son" aria-label="Son">🔊</button>
+          <button type="button" class="icon-btn" id="btn-lobby-theme" title="Thème" aria-label="Thème">🌙</button>
+        </div>
+      </div>
+
+      <!-- STEP 1: Entry -->
+      <div id="lobby-entry" class="lobby-section">
+        <div id="rejoin-banner" class="rejoin-banner hidden">
+          <span>Salon détecté : <strong id="rejoin-code">------</strong></span>
+          <div class="rejoin-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-rejoin">Reprendre</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-rejoin-dismiss">Ignorer</button>
+          </div>
+        </div>
+
+        <div class="segmented-control" role="tablist">
+          <button type="button" class="seg-btn active" data-mode="online" id="mode-online">En ligne</button>
+          <button type="button" class="seg-btn" data-mode="solo" id="mode-solo">Solo vs IA</button>
+        </div>
+
+        <div class="lobby-form">
+          <div class="field-row">
+            <label for="input-player-name">Votre pseudo</label>
+            <input type="text" id="input-player-name" class="glass-input" placeholder="Ex. Alex" maxlength="20" autocomplete="off" />
+          </div>
+
+          <div class="field-row hidden" id="field-solo-count">
+            <label>Nombre de joueurs</label>
+            <div class="pill-choice-row" id="solo-count-choices">
+              <button type="button" class="choice-pill" data-count="2">2 joueurs</button>
+              <button type="button" class="choice-pill" data-count="3">3 joueurs</button>
+              <button type="button" class="choice-pill active" data-count="4">4 joueurs</button>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-stack-draw" checked />
+            <span>Autoriser le cumul des <strong>+2 / +4</strong></span>
+          </label>
+        </div>
+
+        <div id="online-actions" class="lobby-actions">
+          <button type="button" class="btn btn-primary btn-lg" id="btn-create-room">Créer un salon</button>
+          <div class="divider"><span>ou rejoindre avec un code</span></div>
+          <div class="join-row">
+            <input type="text" id="input-room-code" class="glass-input code-input" placeholder="CODE" maxlength="6" autocomplete="off" />
+            <button type="button" class="btn btn-glass btn-lg" id="btn-join-room">Rejoindre</button>
+          </div>
+          <div class="server-status-row">
+            <span class="server-dot" id="server-dot"></span>
+            <span id="server-status-text">Serveur en ligne prêt</span>
+          </div>
+        </div>
+
+        <div id="solo-actions" class="lobby-actions hidden">
+          <button type="button" class="btn btn-primary btn-lg" id="btn-start-solo">Lancer la partie</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: Online Waiting Room -->
+      <div id="lobby-waiting" class="lobby-section hidden">
+        <div class="waiting-code-box">
+          <span class="waiting-code-label">Code du salon</span>
+          <strong class="waiting-code-value" id="waiting-code-display">------</strong>
+          <button type="button" class="btn btn-glass btn-sm" id="btn-waiting-copy">Copier le lien</button>
+        </div>
+
+        <div class="waiting-players" id="waiting-players"></div>
+
+        <div class="waiting-controls" id="waiting-host-controls">
+          <label class="toggle-row compact">
+            <input type="checkbox" id="chk-waiting-stack" checked />
+            <span>+2 / +4 cumulables</span>
+          </label>
+          <button type="button" class="btn btn-glass btn-sm" id="btn-add-bot">+ Ajouter un bot</button>
+        </div>
+
+        <div class="lobby-actions">
+          <button type="button" class="btn btn-primary btn-lg" id="btn-start-online">Lancer la partie</button>
+          <button type="button" class="btn btn-ghost" id="btn-leave-waiting">Quitter le salon</button>
+        </div>
+      </div>
+
+      <p class="lobby-error hidden" id="lobby-error"></p>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       WILD COLOR PICKER MODAL
+       =================================================================== -->
+  <div id="color-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Choisir une couleur">
+    <div class="modal-card glass-surface">
+      <h3>Choisissez une couleur</h3>
+      <div class="color-picker-grid">
+        <button type="button" class="color-orb-btn red" data-color="red"><span>Rouge</span></button>
+        <button type="button" class="color-orb-btn blue" data-color="blue"><span>Bleu</span></button>
+        <button type="button" class="color-orb-btn green" data-color="green"><span>Vert</span></button>
+        <button type="button" class="color-orb-btn yellow" data-color="yellow"><span>Jaune</span></button>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-color-cancel">Annuler</button>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       ROUND OVER / VICTORY MODAL
+       =================================================================== -->
+  <div id="roundover-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Fin de manche">
+    <div class="modal-card glass-surface">
+      <div class="gameover-icon" id="roundover-icon">🏆</div>
+      <h2 id="roundover-title">Manche terminée !</h2>
+      <p id="roundover-subtitle"></p>
+      <div class="scoreboard" id="roundover-scoreboard"></div>
+      <div class="gameover-actions">
+        <button type="button" class="btn btn-primary btn-lg" id="btn-next-round">↻ Manche suivante</button>
+        <button type="button" class="btn btn-ghost" id="btn-roundover-lobby">Retour au menu</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=1"></script>
+</body>
+</html>
