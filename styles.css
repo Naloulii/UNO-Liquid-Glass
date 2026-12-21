@@ -1193,9 +1193,79 @@ html[data-theme="dark"] .seg-btn.active {
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   cursor: pointer;
   padding-left: 4px;
+}
+
+.toggle-row.compact {
+  font-size: 0.79rem;
+}
+
+.rules-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 18px;
+  background: var(--pill-inactive);
+  border: 1px solid var(--glass-border-subtle);
+}
+
+.rules-box.compact {
+  gap: 8px;
+  padding: 10px 11px;
+}
+
+.rules-box .choice-pill {
+  padding: 6px 8px;
+  font-size: 0.76rem;
+}
+
+.rules-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.waiting-rules-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  padding-left: 4px;
+}
+
+.swap-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+
+.swap-target-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-pill-bg);
+  font-size: 0.92rem;
+  font-weight: 700;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.swap-target-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+
+.swap-target-count {
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: var(--ink-soft);
 }
 
 .lobby-actions { display: flex; flex-direction: column; gap: 10px; }

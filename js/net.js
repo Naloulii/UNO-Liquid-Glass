@@ -2,6 +2,7 @@
 // + Local Solo vs AI engine directly in browser.
 import {
   BOT_NAMES,
+  normalizeRules,
   createUnoGame,
   getCurrentPlayer,
   playCard,
@@ -112,7 +113,8 @@ export function createNetClient() {
       code: "SOLO",
       phase: g.status === "playing" ? "playing" : "finished",
       hostId: "human",
-      stackDraw: solo.stackDraw,
+      rules: { ...solo.rules },
+      stackDraw: solo.rules.stackMode !== "none",
       roundNumber: g.roundNumber,
       members: g.players.map((p) => ({
         id: p.id,
@@ -147,7 +149,7 @@ export function createNetClient() {
           callUno(solo.game, active.id);
           emit("game_event", { event: "uno" });
         }
-        const res = playCard(solo.game, active.id, move.cardId, move.chosenColor);
+        const res = playCard(solo.game, active.id, move.cardId, move.chosenColor, move.swapTargetId);
         if (res.ok) emit("game_event", { event: res.event });
       } else if (move.type === "draw") {
         const res = drawFromDeck(solo.game, active.id);
@@ -161,19 +163,20 @@ export function createNetClient() {
     }, 680 + Math.floor(Math.random() * 340));
   }
 
-  function startSolo({ playerName, totalPlayers = 4, stackDraw = true }) {
+  function startSolo({ playerName, totalPlayers = 4, rules, stackDraw }) {
     clearBotTimer();
     mode = "solo";
+    const normalized = normalizeRules(rules ?? (typeof stackDraw === "boolean" ? { stackDraw } : {}));
     const count = Math.max(2, Math.min(4, Number(totalPlayers) || 4));
     const players = [{ id: "human", name: playerName || "Vous", isBot: false, score: 0 }];
     for (let i = 1; i < count; i++) {
       players.push({ id: `bot_${i}`, name: BOT_NAMES[i - 1] || `Bot ${i}`, isBot: true, score: 0 });
     }
     solo = {
-      stackDraw: Boolean(stackDraw),
+      rules: normalized,
       players,
       roundNumber: 1,
-      game: createUnoGame({ players, stackDraw, roundNumber: 1 })
+      game: createUnoGame({ players, rules: normalized, roundNumber: 1 })
     };
     const snap = buildSoloSnapshot();
     emit("game_event", { event: "start" });
@@ -218,13 +221,13 @@ export function createNetClient() {
     if (mode === "online") ioSocket?.emit("start_game", {}, (res) => cb?.(res));
   }
 
-  function play(cardId, chosenColor, cb) {
+  function play(cardId, chosenColor, cb, swapTargetId = null) {
     if (mode === "online") {
-      ioSocket?.emit("play_card", { cardId, chosenColor }, (res) => cb?.(res));
+      ioSocket?.emit("play_card", { cardId, chosenColor, swapTargetId }, (res) => cb?.(res));
       return;
     }
     if (!solo) return cb?.({ ok: false });
-    const res = playCard(solo.game, "human", cardId, chosenColor);
+    const res = playCard(solo.game, "human", cardId, chosenColor, swapTargetId);
     if (res.ok) {
       emit("game_event", { event: res.event });
       emit("state_update", buildSoloSnapshot());
@@ -306,7 +309,7 @@ export function createNetClient() {
     solo.roundNumber++;
     solo.game = createUnoGame({
       players: carried,
-      stackDraw: solo.stackDraw,
+      rules: solo.rules,
       roundNumber: solo.roundNumber
     });
     emit("game_event", { event: "start" });

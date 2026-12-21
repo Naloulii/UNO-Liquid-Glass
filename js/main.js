@@ -26,15 +26,26 @@ const net = createNetClient();
 let currentTheme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 let lobbyMode = "online";
 let soloCount = 4;
+let selectedStackMode = "same";
 let myPlayerId = null;
 let myRole = "player";
 let roomCode = null;
 let roomState = null;
 let pendingWildCardId = null;
+let pendingSwapCardId = null;
 let activeTab = "log";
 let unreadChat = 0;
 let lastChatCount = 0;
 let shownRoundOverFor = null;
+
+function readLobbyRules() {
+  return {
+    stackMode: selectedStackMode,
+    drawUntilPlayable: Boolean($("chk-draw-until").checked),
+    sevenZero: Boolean($("chk-seven-zero").checked),
+    unoPenalty: Boolean($("chk-uno-penalty").checked)
+  };
+}
 
 // Render decorative card back on draw deck immediately
 $("deck-top-card").innerHTML = renderCardHTML(null, { isBack: true });
@@ -140,9 +151,18 @@ function renderWaitingRoom() {
   $("lobby-waiting").classList.remove("hidden");
 
   const isHost = myPlayerId === roomState.hostId;
+  const rules = roomState.rules || { stackMode: "same", drawUntilPlayable: false, sevenZero: false, unoPenalty: true };
   $("waiting-code-display").textContent = roomState.code;
-  $("chk-waiting-stack").checked = Boolean(roomState.stackDraw);
-  $("chk-waiting-stack").disabled = !isHost;
+  document.querySelectorAll("#waiting-stack-choices .choice-pill").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.stack === rules.stackMode);
+    btn.disabled = !isHost;
+  });
+  $("chk-waiting-draw-until").checked = Boolean(rules.drawUntilPlayable);
+  $("chk-waiting-draw-until").disabled = !isHost;
+  $("chk-waiting-seven-zero").checked = Boolean(rules.sevenZero);
+  $("chk-waiting-seven-zero").disabled = !isHost;
+  $("chk-waiting-uno-penalty").checked = Boolean(rules.unoPenalty);
+  $("chk-waiting-uno-penalty").disabled = !isHost;
   $("btn-add-bot").classList.toggle("hidden", !isHost || roomState.members.length >= 8);
   $("btn-start-online").classList.toggle("hidden", !isHost);
   $("btn-start-online").disabled = roomState.members.length < 2;
@@ -248,6 +268,7 @@ function renderGame() {
   const canCounterUno =
     g.status === "playing" &&
     myRole === "player" &&
+    Boolean(g.rules?.unoPenalty ?? true) &&
     Boolean(g.unoVulnerableId) &&
     g.unoVulnerableId !== myPlayerId;
   $("btn-counter-uno").classList.toggle("hidden", !canCounterUno);
@@ -306,6 +327,17 @@ function renderGame() {
         audio.playClick();
         pendingWildCardId = cardId;
         $("color-modal").classList.remove("hidden");
+      } else if (el.dataset.value === "7" && g.rules?.sevenZero && g.myHand.length > 1) {
+        const opps = g.players.filter((p) => p.id !== myPlayerId);
+        if (opps.length === 1) {
+          net.play(cardId, null, (res) => {
+            if (!res?.ok && res?.error) showToast(res.error);
+          }, opps[0].id);
+        } else if (opps.length > 1) {
+          audio.playClick();
+          pendingSwapCardId = cardId;
+          openSwapModal(opps);
+        }
       } else {
         net.play(cardId, null, (res) => {
           if (!res?.ok && res?.error) showToast(res.error);
@@ -439,10 +471,12 @@ function returnToLobby() {
   roomState = null;
   roomCode = null;
   pendingWildCardId = null;
+  pendingSwapCardId = null;
   shownRoundOverFor = null;
   lastChatCount = 0;
   unreadChat = 0;
   $("color-modal").classList.add("hidden");
+  $("swap-modal").classList.add("hidden");
   $("roundover-modal").classList.add("hidden");
   $("lobby-waiting").classList.add("hidden");
   $("lobby-entry").classList.remove("hidden");
@@ -472,6 +506,46 @@ document.querySelectorAll("#solo-count-choices .choice-pill").forEach((btn) => {
   });
 });
 
+// Lobby stack mode pills
+document.querySelectorAll("#stack-mode-choices .choice-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    audio.playClick();
+    selectedStackMode = btn.dataset.stack || "same";
+    document.querySelectorAll("#stack-mode-choices .choice-pill").forEach((b) => b.classList.toggle("active", b === btn));
+  });
+});
+
+function openSwapModal(opponents) {
+  const container = $("swap-choices");
+  container.innerHTML = opponents
+    .map(
+      (p) =>
+        `<button type="button" class="swap-target-btn" data-target-id="${p.id}">
+          <span>${escapeHtml(p.name)} ${p.isBot ? "🤖" : ""}</span>
+          <span class="swap-target-count">${p.cardCount} carte${p.cardCount > 1 ? "s" : ""}</span>
+        </button>`
+    )
+    .join("");
+  container.querySelectorAll(".swap-target-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!pendingSwapCardId) return;
+      const cardId = pendingSwapCardId;
+      const targetId = btn.dataset.targetId;
+      pendingSwapCardId = null;
+      $("swap-modal").classList.add("hidden");
+      net.play(cardId, null, (res) => {
+        if (!res?.ok && res?.error) showToast(res.error);
+      }, targetId);
+    });
+  });
+  $("swap-modal").classList.remove("hidden");
+}
+
+$("btn-swap-cancel").addEventListener("click", () => {
+  pendingSwapCardId = null;
+  $("swap-modal").classList.add("hidden");
+});
+
 // Create room
 $("btn-create-room").addEventListener("click", () => {
   audio.playClick();
@@ -480,9 +554,9 @@ $("btn-create-room").addEventListener("click", () => {
   btn.disabled = true;
   btn.textContent = "Connexion…";
   const playerName = getPlayerName();
-  const stackDraw = $("chk-stack-draw").checked;
+  const rules = readLobbyRules();
 
-  net.createRoom({ playerName, stackDraw }, (res) => {
+  net.createRoom({ playerName, rules }, (res) => {
     btn.disabled = false;
     btn.textContent = "Créer un salon";
     if (!res?.ok) {
@@ -550,8 +624,21 @@ $("btn-add-bot").addEventListener("click", () => {
   audio.playClick();
   net.addBot();
 });
-$("chk-waiting-stack").addEventListener("change", (e) => {
-  net.toggleOption({ stackDraw: e.target.checked });
+document.querySelectorAll("#waiting-stack-choices .choice-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (btn.disabled) return;
+    audio.playClick();
+    net.toggleOption({ stackMode: btn.dataset.stack });
+  });
+});
+$("chk-waiting-draw-until").addEventListener("change", (e) => {
+  net.toggleOption({ drawUntilPlayable: e.target.checked });
+});
+$("chk-waiting-seven-zero").addEventListener("change", (e) => {
+  net.toggleOption({ sevenZero: e.target.checked });
+});
+$("chk-waiting-uno-penalty").addEventListener("change", (e) => {
+  net.toggleOption({ unoPenalty: e.target.checked });
 });
 $("btn-start-online").addEventListener("click", () => {
   audio.playClick();
@@ -570,7 +657,7 @@ $("btn-start-solo").addEventListener("click", () => {
   const res = net.startSolo({
     playerName: getPlayerName(),
     totalPlayers: soloCount,
-    stackDraw: $("chk-stack-draw").checked
+    rules: readLobbyRules()
   });
   myPlayerId = res.playerId;
   myRole = res.role;

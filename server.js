@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import { Server } from "socket.io";
 import {
   BOT_NAMES,
+  normalizeRules,
   createUnoGame,
   getCurrentPlayer,
   playCard,
@@ -74,7 +75,8 @@ function buildStateForViewer(room, viewerId) {
     code: room.code,
     phase: room.phase, // "lobby" | "playing" | "finished"
     hostId: room.hostId,
-    stackDraw: room.stackDraw,
+    rules: { ...room.rules },
+    stackDraw: room.rules.stackMode !== "none",
     roundNumber: room.roundNumber,
     members: room.members.map((m) => ({
       id: m.id,
@@ -140,7 +142,7 @@ function scheduleBotIfNeeded(room) {
         callUno(room.game, cur.id);
         emitSoundEvent(room, "uno");
       }
-      const res = playCard(room.game, cur.id, move.cardId, move.chosenColor);
+      const res = playCard(room.game, cur.id, move.cardId, move.chosenColor, move.swapTargetId);
       if (res.ok) {
         emitSoundEvent(room, res.event);
         if (room.game.status === "finished") {
@@ -199,7 +201,7 @@ io.on("connection", (socket) => {
     leaveCurrentRoom(socket);
     const code = makeRoomCode();
     const playerName = sanitizeText(payload.playerName, 20) || "Joueur 1";
-    const stackDraw = payload.stackDraw !== false;
+    const rules = normalizeRules(payload.rules ?? { stackDraw: payload.stackDraw });
     const host = {
       id: makeId("p"),
       name: playerName,
@@ -214,7 +216,7 @@ io.on("connection", (socket) => {
       code,
       phase: "lobby",
       hostId: host.id,
-      stackDraw,
+      rules,
       roundNumber: 1,
       members: [host],
       spectators: new Set(),
@@ -360,9 +362,8 @@ io.on("connection", (socket) => {
     const me = findMemberBySocket(room, socket.id);
     if (!me || me.id !== room.hostId) return ack?.({ ok: false });
 
-    if (typeof payload.stackDraw === "boolean") {
-      room.stackDraw = payload.stackDraw;
-    }
+    const incoming = payload.rules && typeof payload.rules === "object" ? payload.rules : payload;
+    room.rules = normalizeRules({ ...room.rules, ...incoming });
     room.updatedAt = Date.now();
     broadcastRoom(room);
     ack?.({ ok: true });
@@ -381,7 +382,7 @@ io.on("connection", (socket) => {
     room.roundNumber = 1;
     room.game = createUnoGame({
       players: room.members,
-      stackDraw: room.stackDraw,
+      rules: room.rules,
       roundNumber: room.roundNumber
     });
     room.updatedAt = Date.now();
@@ -397,7 +398,7 @@ io.on("connection", (socket) => {
     const me = findMemberBySocket(room, socket.id);
     if (!me) return ack?.({ ok: false, error: "Mode spectateur." });
 
-    const res = playCard(room.game, me.id, payload.cardId, payload.chosenColor);
+    const res = playCard(room.game, me.id, payload.cardId, payload.chosenColor, payload.swapTargetId);
     if (!res.ok) return ack?.(res);
 
     emitSoundEvent(room, res.event);
@@ -482,7 +483,7 @@ io.on("connection", (socket) => {
     room.phase = "playing";
     room.game = createUnoGame({
       players: room.members,
-      stackDraw: room.stackDraw,
+      rules: room.rules,
       roundNumber: room.roundNumber
     });
     room.updatedAt = Date.now();

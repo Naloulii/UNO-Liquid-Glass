@@ -186,10 +186,30 @@
             </div>
           </div>
 
-          <label class="toggle-row">
-            <input type="checkbox" id="chk-stack-draw" checked />
-            <span>Autoriser le cumul des <strong>+2 / +4</strong></span>
-          </label>
+          <div class="rules-box">
+            <div class="field-row">
+              <label>Cumul +2 / +4</label>
+              <div class="pill-choice-row" id="stack-mode-choices">
+                <button type="button" class="choice-pill" data-stack="none">Aucun</button>
+                <button type="button" class="choice-pill active" data-stack="same">+2/+2 &amp; +4/+4</button>
+                <button type="button" class="choice-pill" data-stack="all">Tout</button>
+              </div>
+            </div>
+            <div class="rules-toggles">
+              <label class="toggle-row">
+                <input type="checkbox" id="chk-draw-until" />
+                <span>Piocher jusqu'à pouvoir jouer</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="chk-seven-zero" />
+                <span>Règle <strong>7-0</strong> (Échange &amp; Rotation)</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="chk-uno-penalty" checked />
+                <span>Contre-UNO (+2 si oubli)</span>
+              </label>
+            </div>
+          </div>
         </div>
 
         <div id="online-actions" class="lobby-actions">
@@ -221,11 +241,30 @@
         <div class="waiting-players" id="waiting-players"></div>
 
         <div class="waiting-controls" id="waiting-host-controls">
-          <label class="toggle-row compact">
-            <input type="checkbox" id="chk-waiting-stack" checked />
-            <span>+2 / +4 cumulables</span>
-          </label>
+          <span class="waiting-rules-label">Règles du salon</span>
           <button type="button" class="btn btn-glass btn-sm" id="btn-add-bot">+ Ajouter un bot</button>
+        </div>
+
+        <div class="rules-box compact" id="waiting-rules-box">
+          <div class="pill-choice-row" id="waiting-stack-choices">
+            <button type="button" class="choice-pill" data-stack="none">Aucun</button>
+            <button type="button" class="choice-pill active" data-stack="same">+2/+2 &amp; +4/+4</button>
+            <button type="button" class="choice-pill" data-stack="all">Tout</button>
+          </div>
+          <div class="rules-toggles">
+            <label class="toggle-row compact">
+              <input type="checkbox" id="chk-waiting-draw-until" />
+              <span>Piocher jusqu'à jouer</span>
+            </label>
+            <label class="toggle-row compact">
+              <input type="checkbox" id="chk-waiting-seven-zero" />
+              <span>Règle <strong>7-0</strong></span>
+            </label>
+            <label class="toggle-row compact">
+              <input type="checkbox" id="chk-waiting-uno-penalty" checked />
+              <span>Contre-UNO (+2)</span>
+            </label>
+          </div>
         </div>
 
         <div class="lobby-actions">
@@ -251,6 +290,18 @@
         <button type="button" class="color-orb-btn yellow" data-color="yellow"><span>Jaune</span></button>
       </div>
       <button type="button" class="btn btn-ghost btn-sm" id="btn-color-cancel">Annuler</button>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       7-0 SWAP HAND TARGET MODAL
+       =================================================================== -->
+  <div id="swap-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Échanger sa main">
+    <div class="modal-card glass-surface">
+      <h3>Échanger votre main (7)</h3>
+      <p>Choisissez l'adversaire avec qui échanger</p>
+      <div class="swap-choices" id="swap-choices"></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-swap-cancel">Annuler</button>
     </div>
   </div>
 
