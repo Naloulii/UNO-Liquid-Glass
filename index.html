@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1" />
+  <link rel="stylesheet" href="./styles.css?v=2" />
   <script>
     try {
       if (localStorage.getItem("ulg_theme") === "dark") {
@@ -15,9 +15,17 @@
       }
     } catch {}
   </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
+      }
+    }
+  </script>
   <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
 </head>
-<body>
+<body class="mode-3d">
   <!-- Animated Liquid Aurora Mesh Backdrop (tints smoothly with active UNO color) -->
   <div class="liquid-backdrop" aria-hidden="true">
     <div class="orb orb-1"></div>
@@ -25,6 +33,12 @@
     <div class="orb orb-3"></div>
     <div class="orb orb-4"></div>
   </div>
+
+  <!-- Fullscreen Interactive 3D Steam UNO Table -->
+  <div id="scene-3d-container" class="scene-3d-container" aria-label="Table UNO 3D interactive"></div>
+
+  <!-- Dramatic Floating Action Callout (Steam UNO style) -->
+  <div id="fx-callout" class="fx-callout hidden" aria-hidden="true">UNO !</div>
 
   <!-- ===================================================================
        GAME TABLE STAGE
@@ -48,6 +62,13 @@
           <span id="hud-color-label">Bleu</span>
           <span class="dir-arrow" id="hud-dir-arrow" title="Sens du jeu">↻</span>
         </span>
+      </div>
+
+      <!-- 2D / 3D Segmented Glass Switcher -->
+      <div class="view-switcher glass-pill is-3d" role="tablist" aria-label="Vue de la table">
+        <div class="view-switcher-thumb" id="view-thumb"></div>
+        <button type="button" class="view-btn" data-view="2d" id="btn-view-2d" role="tab">2D</button>
+        <button type="button" class="view-btn active" data-view="3d" id="btn-view-3d" role="tab">3D</button>
       </div>
 
       <div class="topbar-group glass-pill">
@@ -321,6 +342,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=1"></script>
+  <script type="module" src="./js/main.js?v=2"></script>
 </body>
 </html>

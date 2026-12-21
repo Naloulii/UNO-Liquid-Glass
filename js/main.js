@@ -3,11 +3,13 @@ import { COLOR_LABELS_FR } from "../shared/uno.js";
 import { createNetClient } from "./net.js";
 import { createAudio } from "./audio.js";
 import { renderCardHTML } from "./cards.js";
+import { createUnoScene3D } from "./scene3d.js";
 
 const STORAGE = {
   theme: "ulg_theme",
   name: "ulg_player_name",
-  session: "ulg_online_session"
+  session: "ulg_online_session",
+  view: "ulg_view"
 };
 
 const $ = (id) => document.getElementById(id);
@@ -24,7 +26,23 @@ const audio = createAudio();
 const net = createNetClient();
 
 let currentTheme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+let currentView = "3d";
+try {
+  const savedV = localStorage.getItem(STORAGE.view);
+  if (savedV === "2d" || savedV === "3d") currentView = savedV;
+} catch {}
 let lobbyMode = "online";
+let lastFxKey = "";
+
+// Initialize 3D Steam UNO Three.js Table (visible behind lobby as preview!)
+const scene3d = createUnoScene3D($("scene-3d-container"), {
+  onDeckClick: () => {
+    if (!roomState?.game || roomState.game.status !== "playing") return;
+    net.draw((res) => {
+      if (!res?.ok && res?.error) showToast(res.error);
+    });
+  }
+});
 let soloCount = 4;
 let selectedStackMode = "same";
 let myPlayerId = null;
@@ -71,6 +89,31 @@ function applyTheme(theme) {
   const icon = currentTheme === "dark" ? "☀️" : "🌙";
   $("btn-theme-toggle").textContent = icon;
   $("btn-lobby-theme").textContent = icon;
+  scene3d.setTheme(currentTheme);
+}
+
+function applyView(view) {
+  currentView = view === "2d" ? "2d" : "3d";
+  try { localStorage.setItem(STORAGE.view, currentView); } catch {}
+  const is3d = currentView === "3d";
+  document.body.classList.toggle("mode-3d", is3d);
+  scene3d.setActive(is3d);
+  $("btn-view-2d").classList.toggle("active", !is3d);
+  $("btn-view-3d").classList.toggle("active", is3d);
+  document.querySelector(".view-switcher").classList.toggle("is-3d", is3d);
+}
+
+let fxTimer = null;
+function showCallout(text) {
+  const el = $("fx-callout");
+  el.textContent = text;
+  el.classList.remove("hidden");
+  // Retrigger animation cleanly
+  el.style.animation = "none";
+  void el.offsetWidth;
+  el.style.animation = "";
+  clearTimeout(fxTimer);
+  fxTimer = setTimeout(() => el.classList.add("hidden"), 1080);
 }
 
 function applySoundIcon() {
@@ -314,12 +357,34 @@ function renderGame() {
     })
     .join("");
 
-  // Dynamic card overlap for large hands
+  // Sync 3D Steam UNO table
+  scene3d.update(g, myPlayerId);
+
+  // Trigger dramatic Steam UNO callout on special cards
+  const la = g.lastAction;
+  const fxKey = la ? `${g.roundNumber}:${g.log?.length}:${la.type}:${la.card?.id || ""}` : "";
+  if (la && fxKey !== lastFxKey) {
+    lastFxKey = fxKey;
+    if (la.type === "uno") showCallout("UNO !");
+    else if (la.type === "catch_uno") showCallout("CONTRE-UNO !");
+    else if (la.card?.value === "wild4" && la.type === "penalty") showCallout("+4 !");
+    else if (la.card?.value === "draw2" && la.type === "penalty") showCallout(g.pendingDraw > 2 ? `+${g.pendingDraw} !` : "+2 !");
+    else if (la.card?.value === "reverse" && la.type === "action") showCallout("INVERSÉ !");
+    else if (la.card?.value === "skip" && la.type === "action") showCallout("PASSÉ !");
+    else if (la.card?.value === "0" && la.type === "action" && g.rules?.sevenZero) showCallout("ROTATION !");
+    else if (la.card?.value === "7" && la.type === "action" && g.rules?.sevenZero) showCallout("ÉCHANGE !");
+  }
+
+  // Dynamic card overlap & subtle Steam UNO curved arc fan
   const count = sortedHand.length;
   const isMobile = window.innerWidth <= 600;
   const overlap = count <= 5 ? (isMobile ? -18 : -10) : count <= 9 ? (isMobile ? -32 : -28) : isMobile ? -44 : -42;
   handEl.querySelectorAll(".uno-card").forEach((el, idx) => {
+    const t = count <= 1 ? 0 : idx / (count - 1) - 0.5;
+    const maxDeg = Math.min(18, count * 1.9);
     el.style.marginLeft = idx === 0 ? "0px" : `${overlap}px`;
+    el.style.setProperty("--fan-rot", `${(t * maxDeg).toFixed(1)}deg`);
+    el.style.setProperty("--fan-y", `${(Math.abs(t) * Math.abs(t) * 26).toFixed(1)}px`);
     el.addEventListener("click", () => {
       const cardId = el.dataset.cardId;
       if (!isMyTurn || !playableSet.has(cardId)) return;
@@ -475,6 +540,7 @@ function returnToLobby() {
   shownRoundOverFor = null;
   lastChatCount = 0;
   unreadChat = 0;
+  lastFxKey = "";
   $("color-modal").classList.add("hidden");
   $("swap-modal").classList.add("hidden");
   $("roundover-modal").classList.add("hidden");
@@ -482,6 +548,7 @@ function returnToLobby() {
   $("lobby-entry").classList.remove("hidden");
   $("lobby-overlay").classList.remove("hidden");
   $("sidepanel").classList.remove("open");
+  scene3d.setPreviewMode();
 }
 
 // Mode switcher
@@ -718,6 +785,14 @@ $("btn-roundover-lobby").addEventListener("click", () => {
 });
 
 // Toolbar utilities
+$("btn-view-2d").addEventListener("click", () => {
+  audio.playClick();
+  applyView("2d");
+});
+$("btn-view-3d").addEventListener("click", () => {
+  audio.playClick();
+  applyView("3d");
+});
 $("btn-back-lobby").addEventListener("click", () => {
   audio.playClick();
   returnToLobby();
@@ -773,6 +848,7 @@ try {
 } catch {}
 
 applyTheme(currentTheme);
+applyView(currentView);
 applySoundIcon();
 renderServerStatus(net.getServerStatus());
 

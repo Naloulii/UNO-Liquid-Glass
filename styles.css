@@ -309,13 +309,150 @@ button { cursor: pointer; }
 }
 
 /* ===================================================================
+   3D SCENE, 2D/3D SWITCHER & DRAMATIC FX CALLOUT
+   =================================================================== */
+
+.scene-3d-container {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+.scene-3d-container canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+}
+
+.view-switcher {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  min-width: 108px;
+}
+
+.view-switcher-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(240, 246, 255, 0.78));
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 1);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .view-switcher-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.12));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.view-switcher.is-3d .view-switcher-thumb {
+  transform: translateX(100%);
+}
+
+.view-btn {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  transition: color 0.18s ease;
+}
+
+.view-btn.active {
+  color: var(--ink);
+}
+
+/* Dramatic Steam UNO Action Callout */
+.fx-callout {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(1);
+  z-index: 35;
+  pointer-events: none;
+  font-size: clamp(2.1rem, 6vw, 4rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fff;
+  text-shadow:
+    0 6px 26px rgba(0, 0, 0, 0.45),
+    0 0 36px var(--active-solid);
+  animation: fxPop 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes fxPop {
+  0% { opacity: 0; transform: translate(-50%, -40%) scale(0.45) rotate(-6deg); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.12) rotate(2deg); }
+  75% { opacity: 1; transform: translate(-50%, -52%) scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(1.18) rotate(0deg); }
+}
+
+/* Layering & Steam UNO Curved Hand when 3D Mode is active */
+body.mode-3d .game-stage {
+  z-index: 4;
+  pointer-events: none;
+}
+
+body.mode-3d .hud-topbar,
+body.mode-3d .opponents-bar .opp-card,
+body.mode-3d .arena-actions button,
+body.mode-3d .action-ticker,
+body.mode-3d .hand-dock .uno-card,
+body.mode-3d .hand-dock .my-pill,
+body.mode-3d .hand-dock .my-turn-hint,
+body.mode-3d .hud-sidepanel {
+  pointer-events: auto;
+}
+
+body.mode-3d .arena-halo,
+body.mode-3d .table-center {
+  display: none;
+}
+
+body.mode-3d .center-arena {
+  justify-content: flex-end;
+  padding-bottom: 10px;
+}
+
+body.mode-3d .hand-scroll {
+  perspective: 1100px;
+  padding: 26px 22px 12px;
+}
+
+body.mode-3d .hand-fan {
+  transform: rotateX(10deg);
+  transform-style: preserve-3d;
+}
+
+body.mode-3d .hand-fan .uno-card {
+  transform-origin: bottom center;
+  transform: rotate(var(--fan-rot, 0deg)) translateY(var(--fan-y, 0px));
+}
+
+body.mode-3d .hand-fan .uno-card.is-playable:hover {
+  transform: rotate(0deg) translateY(-30px) translateZ(38px) scale(1.1);
+  z-index: 30;
+}
+
+/* ===================================================================
    GAME STAGE LAYOUT
    =================================================================== */
 
 .game-stage {
   position: fixed;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
