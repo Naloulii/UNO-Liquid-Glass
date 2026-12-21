@@ -422,27 +422,56 @@ body.mode-3d .table-center {
 
 body.mode-3d .center-arena {
   justify-content: flex-end;
-  padding-bottom: 10px;
+  padding-bottom: 4px;
+  gap: 6px;
+}
+
+body.mode-3d .arena-actions {
+  min-height: 0;
+}
+
+body.mode-3d .action-ticker {
+  margin-top: auto;
+  margin-bottom: 2px;
 }
 
 body.mode-3d .hand-scroll {
+  position: relative;
+  z-index: 2;
   perspective: 1100px;
-  padding: 26px 22px 12px;
+  padding: 68px 28px 16px;
+  margin-top: -46px;
+  pointer-events: none;
 }
 
 body.mode-3d .hand-fan {
   transform: rotateX(10deg);
   transform-style: preserve-3d;
+  pointer-events: none;
 }
 
 body.mode-3d .hand-fan .uno-card {
   transform-origin: bottom center;
   transform: rotate(var(--fan-rot, 0deg)) translateY(var(--fan-y, 0px));
+  pointer-events: auto;
 }
 
 body.mode-3d .hand-fan .uno-card.is-playable:hover {
-  transform: rotate(0deg) translateY(-30px) translateZ(38px) scale(1.1);
+  transform: rotate(0deg) translateY(-30px) translateZ(38px) scale(1.08);
   z-index: 30;
+}
+
+body.mode-3d .my-status-row {
+  position: relative;
+  z-index: 1;
+}
+
+/* Keep hovered cards unclipped on small screens too */
+@media (max-height: 760px) {
+  body.mode-3d .hand-scroll {
+    padding: 58px 24px 12px;
+    margin-top: -40px;
+  }
 }
 
 /* ===================================================================
@@ -1063,7 +1092,8 @@ body.mode-3d .hand-fan .uno-card.is-playable:hover {
   width: 100%;
   overflow-x: auto;
   overflow-y: visible;
-  padding: 22px 18px 10px;
+  padding: 46px 20px 12px;
+  margin-top: -24px;
   display: flex;
   justify-content: center;
 }

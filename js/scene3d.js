@@ -75,13 +75,12 @@ function getCardBackTexture() {
   canvas.height = H;
   const ctx = canvas.getContext("2d");
 
-  // White frosted Liquid Glass frame
-  drawRoundRect(ctx, 0, 0, W, H, 28);
+  // White frosted Liquid Glass frame (fill full canvas to avoid black corners)
   const frameGrad = ctx.createLinearGradient(0, 0, W, H);
   frameGrad.addColorStop(0, "#ffffff");
-  frameGrad.addColorStop(1, "#dbeafe");
+  frameGrad.addColorStop(1, "#e2e8f0");
   ctx.fillStyle = frameGrad;
-  ctx.fill();
+  ctx.fillRect(0, 0, W, H);
 
   // Inner dark obsidian panel
   drawRoundRect(ctx, 14, 14, W - 28, H - 28, 20);
@@ -147,13 +146,12 @@ function getCardTexture(card) {
   canvas.height = H;
   const ctx = canvas.getContext("2d");
 
-  // White crystal frame
-  drawRoundRect(ctx, 0, 0, W, H, 28);
+  // White crystal frame (fill full canvas to avoid black corners)
   const frameGrad = ctx.createLinearGradient(0, 0, W, H);
   frameGrad.addColorStop(0, "#ffffff");
   frameGrad.addColorStop(1, "#e2e8f0");
   ctx.fillStyle = frameGrad;
-  ctx.fill();
+  ctx.fillRect(0, 0, W, H);
 
   // Jewel body gradient
   const stops = COLOR_GRAD[card.color] || COLOR_GRAD.blue;
@@ -338,16 +336,19 @@ function createCardMesh(card, faceUp = true) {
   const backTex = getCardBackTexture();
   const faceMat = new THREE.MeshPhysicalMaterial({
     map: faceTex,
-    roughness: 0.16,
+    roughness: 0.38,
     metalness: 0.02,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.08
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.24,
+    envMapIntensity: 0.45
   });
   const backMat = new THREE.MeshPhysicalMaterial({
     map: backTex,
-    roughness: 0.22,
+    roughness: 0.42,
     metalness: 0.04,
-    clearcoat: 0.7
+    clearcoat: 0.25,
+    clearcoatRoughness: 0.26,
+    envMapIntensity: 0.45
   });
   // BoxGeometry faces: +x, -x, +y (top), -y (bottom), +z, -z
   const mesh = new THREE.Mesh(cardGeo, [
