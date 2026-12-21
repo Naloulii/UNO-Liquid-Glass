@@ -2,10 +2,16 @@
 
 function cornerText(value) {
   if (value === "skip") return "⊘";
+  if (value === "skipAll") return "⊘⊘";
+  if (value === "discardAll") return "ALL";
   if (value === "reverse") return "⇄";
   if (value === "draw2") return "+2";
+  if (value === "draw4") return "+4";
   if (value === "wild") return "✦";
   if (value === "wild4") return "+4";
+  if (value === "wildRev4") return "⇄4";
+  if (value === "wild6") return "+6";
+  if (value === "wild10") return "+10";
   return value;
 }
 
@@ -26,6 +32,28 @@ function centerArtwork(card) {
     return `<div class="uno-stack-icon">
       <span class="mini-card mc-back"></span>
       <span class="mini-card mc-front">+2</span>
+    </div>`;
+  }
+  if (card.value === "draw4") {
+    return `<div class="uno-stack-icon">
+      <span class="mini-card mc-back" style="transform:translate(-6px,-2px) rotate(-18deg);"></span>
+      <span class="mini-card mc-front" style="transform:translate(2px,4px) rotate(10deg);">+4</span>
+    </div>`;
+  }
+  if (card.value === "skipAll") {
+    return `<div class="uno-nm-badge">⊘⊘</div>`;
+  }
+  if (card.value === "discardAll") {
+    return `<div class="uno-nm-badge">ALL</div>`;
+  }
+  if (card.value === "wild6" || card.value === "wild10" || card.value === "wildRev4") {
+    const lbl = card.value === "wild6" ? "+6" : card.value === "wild10" ? "+10" : "⇄+4";
+    return `<div class="uno-wild-wheel nm-wheel" aria-hidden="true">
+      <span class="q q-red"></span>
+      <span class="q q-blue"></span>
+      <span class="q q-yellow"></span>
+      <span class="q q-green"></span>
+      <span class="wc-label nm-lbl">${lbl}</span>
     </div>`;
   }
   if (card.value === "wild") {

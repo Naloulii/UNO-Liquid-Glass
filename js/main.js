@@ -58,11 +58,23 @@ let shownRoundOverFor = null;
 
 function readLobbyRules() {
   return {
+    noMercy: Boolean($("chk-no-mercy").checked),
     stackMode: selectedStackMode,
     drawUntilPlayable: Boolean($("chk-draw-until").checked),
     sevenZero: Boolean($("chk-seven-zero").checked),
     unoPenalty: Boolean($("chk-uno-penalty").checked)
   };
+}
+
+function orderedOpponents(players, viewerId) {
+  if (!players || players.length === 0) return [];
+  const idx = players.findIndex((p) => p.id === viewerId);
+  if (idx === -1) return players.filter((p) => p.id !== viewerId);
+  const rotated = [];
+  for (let i = 1; i < players.length; i++) {
+    rotated.push(players[(idx + i) % players.length]);
+  }
+  return rotated;
 }
 
 // Render decorative card back on draw deck immediately
@@ -194,8 +206,10 @@ function renderWaitingRoom() {
   $("lobby-waiting").classList.remove("hidden");
 
   const isHost = myPlayerId === roomState.hostId;
-  const rules = roomState.rules || { stackMode: "same", drawUntilPlayable: false, sevenZero: false, unoPenalty: true };
+  const rules = roomState.rules || { noMercy: false, stackMode: "same", drawUntilPlayable: false, sevenZero: false, unoPenalty: true };
   $("waiting-code-display").textContent = roomState.code;
+  $("chk-waiting-no-mercy").checked = Boolean(rules.noMercy);
+  $("chk-waiting-no-mercy").disabled = !isHost;
   document.querySelectorAll("#waiting-stack-choices .choice-pill").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.stack === rules.stackMode);
     btn.disabled = !isHost;
@@ -248,28 +262,57 @@ function renderGame() {
   $("hud-color-label").textContent = COLOR_LABELS_FR[g.activeColor] || g.activeColor;
   $("hud-dir-arrow").textContent = g.direction === 1 ? "↻" : "↺";
   $("hud-round-badge").textContent = `Manche ${g.roundNumber}`;
+  $("hud-nomercy-badge").classList.toggle("hidden", !g.rules?.noMercy);
 
   // Arena halo direction
   $("arena-halo").classList.toggle("reverse", g.direction === -1);
 
-  // Opponents
-  const opps = g.players.filter((p) => p.id !== myPlayerId);
-  $("opponents-bar").innerHTML = opps
-    .map((p) => {
-      const isTurn = g.status === "playing" && g.currentPlayerId === p.id;
-      const isVuln = g.unoVulnerableId === p.id && p.cardCount === 1;
-      const initials = (p.name || "?").slice(0, 1).toUpperCase();
-      return `
-        <div class="opp-card glass-surface${isTurn ? " active-turn" : ""}${isVuln ? " vulnerable" : ""}">
-          <div class="opp-avatar">${escapeHtml(initials)}</div>
-          <div class="opp-info">
-            <span class="opp-name">${escapeHtml(p.name)} ${p.isBot ? "🤖" : ""} ${p.calledUno && p.cardCount === 1 ? '<span class="uno-mini-tag">UNO</span>' : ""}</span>
-            <span class="opp-sub">${p.score} pts</span>
-          </div>
-          <div class="opp-cards-badge" title="${p.cardCount} carte(s)">${p.cardCount}</div>
-        </div>`;
-    })
-    .join("");
+  // Opponents positioned clockwise: Left, Front (Top), Right
+  const opps = orderedOpponents(g.players, myPlayerId);
+  const mercyLimit = g.mercyLimit || null;
+
+  const renderOppCard = (p) => {
+    const isElim = Boolean(p.eliminated);
+    const isTurn = !isElim && g.status === "playing" && g.currentPlayerId === p.id;
+    const isVuln = !isElim && g.unoVulnerableId === p.id && p.cardCount === 1;
+    const isDanger = !isElim && mercyLimit && p.cardCount >= 18;
+    const initials = (p.name || "?").slice(0, 1).toUpperCase();
+    const countLabel = isElim ? "💀" : mercyLimit ? `${p.cardCount}/${mercyLimit}` : `${p.cardCount}`;
+    return `
+      <div class="opp-card glass-surface${isTurn ? " active-turn" : ""}${isVuln ? " vulnerable" : ""}${isElim ? " eliminated" : ""}">
+        <div class="opp-avatar">${escapeHtml(initials)}</div>
+        <div class="opp-info">
+          <span class="opp-name">${escapeHtml(p.name)} ${p.isBot ? "🤖" : ""} ${!isElim && p.calledUno && p.cardCount === 1 ? '<span class="uno-mini-tag">UNO</span>' : ""}</span>
+          <span class="opp-sub">${isElim ? "Éliminé(e)" : `${p.score} pts`}</span>
+        </div>
+        <div class="opp-cards-badge${isDanger ? " danger" : ""}" title="${p.cardCount} carte(s)">${countLabel}</div>
+      </div>`;
+  };
+
+  const leftList = [];
+  const topList = [];
+  const rightList = [];
+  if (opps.length === 1) {
+    topList.push(opps[0]);
+  } else if (opps.length === 2) {
+    leftList.push(opps[0]);
+    rightList.push(opps[1]);
+  } else if (opps.length === 3) {
+    leftList.push(opps[0]);
+    topList.push(opps[1]);
+    rightList.push(opps[2]);
+  } else {
+    opps.forEach((p, idx) => {
+      if (idx === 0) leftList.push(p);
+      else if (idx === opps.length - 1) rightList.push(p);
+      else if (idx === 1 && opps.length >= 5) leftList.push(p);
+      else if (idx === opps.length - 2 && opps.length >= 6) rightList.push(p);
+      else topList.push(p);
+    });
+  }
+  $("seat-left").innerHTML = leftList.map(renderOppCard).join("");
+  $("seat-top").innerHTML = topList.map(renderOppCard).join("");
+  $("seat-right").innerHTML = rightList.map(renderOppCard).join("");
 
   // Draw deck
   const isMyTurn = g.status === "playing" && myRole === "player" && g.currentPlayerId === myPlayerId;
@@ -318,8 +361,8 @@ function renderGame() {
 
   // My status row
   if (me) {
-    $("my-name").textContent = me.name;
-    $("my-score").textContent = `${me.score} pts`;
+    $("my-name").textContent = me.eliminated ? `${me.name} (Éliminé)` : me.name;
+    $("my-score").textContent = mercyLimit && !me.eliminated ? `${me.cardCount}/${mercyLimit} · ${me.score} pts` : `${me.score} pts`;
     $("my-turn-dot").classList.toggle("active", isMyTurn);
     $("my-uno-tag").classList.toggle("hidden", !(me.calledUno && me.cardCount <= 2));
   }
@@ -366,9 +409,15 @@ function renderGame() {
   if (la && fxKey !== lastFxKey) {
     lastFxKey = fxKey;
     if (la.type === "uno") showCallout("UNO !");
+    else if (la.type === "eliminated") showCallout("💀 ÉLIMINÉ !");
     else if (la.type === "catch_uno") showCallout("CONTRE-UNO !");
-    else if (la.card?.value === "wild4" && la.type === "penalty") showCallout("+4 !");
+    else if (la.card?.value === "wild10" && la.type === "penalty") showCallout("+10 !");
+    else if (la.card?.value === "wild6" && la.type === "penalty") showCallout("+6 !");
+    else if (la.card?.value === "wildRev4" && la.type === "penalty") showCallout("⇄ +4 !");
+    else if ((la.card?.value === "wild4" || la.card?.value === "draw4") && la.type === "penalty") showCallout(g.pendingDraw > 4 ? `+${g.pendingDraw} !` : "+4 !");
     else if (la.card?.value === "draw2" && la.type === "penalty") showCallout(g.pendingDraw > 2 ? `+${g.pendingDraw} !` : "+2 !");
+    else if (la.card?.value === "skipAll" && la.type === "action") showCallout("TOUT PASSER !");
+    else if (la.card?.value === "discardAll" && la.type === "action") showCallout("TOUT DÉFAUSSER !");
     else if (la.card?.value === "reverse" && la.type === "action") showCallout("INVERSÉ !");
     else if (la.card?.value === "skip" && la.type === "action") showCallout("PASSÉ !");
     else if (la.card?.value === "0" && la.type === "action" && g.rules?.sevenZero) showCallout("ROTATION !");
@@ -393,7 +442,7 @@ function renderGame() {
         pendingWildCardId = cardId;
         $("color-modal").classList.remove("hidden");
       } else if (el.dataset.value === "7" && g.rules?.sevenZero && g.myHand.length > 1) {
-        const opps = g.players.filter((p) => p.id !== myPlayerId);
+        const opps = g.players.filter((p) => p.id !== myPlayerId && !p.eliminated);
         if (opps.length === 1) {
           net.play(cardId, null, (res) => {
             if (!res?.ok && res?.error) showToast(res.error);
@@ -573,6 +622,18 @@ document.querySelectorAll("#solo-count-choices .choice-pill").forEach((btn) => {
   });
 });
 
+// Lobby No Mercy preset toggle
+$("chk-no-mercy").addEventListener("change", (e) => {
+  if (e.target.checked) {
+    selectedStackMode = "all";
+    document.querySelectorAll("#stack-mode-choices .choice-pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.stack === "all");
+    });
+    $("chk-seven-zero").checked = true;
+    showToast("🔥 Mode No Mercy activé (cumul Tout + règle 7-0) !");
+  }
+});
+
 // Lobby stack mode pills
 document.querySelectorAll("#stack-mode-choices .choice-pill").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -690,6 +751,10 @@ $("btn-copy-room").addEventListener("click", copyInviteLink);
 $("btn-add-bot").addEventListener("click", () => {
   audio.playClick();
   net.addBot();
+});
+$("chk-waiting-no-mercy").addEventListener("change", (e) => {
+  const on = e.target.checked;
+  net.toggleOption(on ? { noMercy: true, stackMode: "all", sevenZero: true } : { noMercy: false });
 });
 document.querySelectorAll("#waiting-stack-choices .choice-pill").forEach((btn) => {
   btn.addEventListener("click", () => {

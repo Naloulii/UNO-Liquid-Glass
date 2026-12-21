@@ -52,10 +52,16 @@ function drawRoundRect(ctx, x, y, w, h, r) {
 
 function cornerSymbol(value) {
   if (value === "skip") return "⊘";
+  if (value === "skipAll") return "⊘⊘";
+  if (value === "discardAll") return "⇳";
   if (value === "reverse") return "⇄";
   if (value === "draw2") return "+2";
+  if (value === "draw4") return "+4";
   if (value === "wild") return "✦";
   if (value === "wild4") return "+4";
+  if (value === "wildRev4") return "⇄4";
+  if (value === "wild6") return "+6";
+  if (value === "wild10") return "+10";
   return String(value);
 }
 
@@ -259,6 +265,95 @@ function getCardTexture(card) {
     };
     drawMini(-22, -12, -0.18, null);
     drawMini(20, 14, 0.16, "+2");
+  } else if (card.value === "draw4") {
+    const drawMini = (ox, oy, rot, label) => {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(rot);
+      drawRoundRect(ctx, -26, -38, 52, 76, 10);
+      ctx.fillStyle = ink;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      if (label) {
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 28px Inter, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, 0, 2);
+      }
+      ctx.restore();
+    };
+    drawMini(-30, -14, -0.22, null);
+    drawMini(-10, -4, -0.06, null);
+    drawMini(10, 8, 0.1, null);
+    drawMini(26, 18, 0.22, "+4");
+  } else if (card.value === "skipAll") {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 13;
+    ctx.beginPath();
+    ctx.arc(-22, -10, 32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-45, 13);
+    ctx.lineTo(1, -33);
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(22, 16, 32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-1, 39);
+    ctx.lineTo(45, -7);
+    ctx.stroke();
+  } else if (card.value === "discardAll") {
+    for (let i = 0; i < 3; i++) {
+      ctx.save();
+      ctx.translate((i - 1) * 20, (i - 1) * 10);
+      ctx.rotate((i - 1) * 0.14);
+      drawRoundRect(ctx, -28, -40, 56, 80, 10);
+      ctx.fillStyle = ink;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 32px Inter, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("ALL", 0, 2);
+  } else if (card.value === "wild6" || card.value === "wild10" || card.value === "wildRev4") {
+    const r = 64;
+    const quads = [
+      ["#ff3b5c", Math.PI, Math.PI * 1.5],
+      ["#007aff", Math.PI * 1.5, Math.PI * 2],
+      ["#16c784", 0, Math.PI * 0.5],
+      ["#f5b700", Math.PI * 0.5, Math.PI]
+    ];
+    for (const [col, a0, a1] of quads) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, a0, a1);
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    const lbl = card.value === "wild6" ? "+6" : card.value === "wild10" ? "+10" : "⇄+4";
+    ctx.font = card.value === "wild10" ? "900 50px Inter, -apple-system, sans-serif" : card.value === "wildRev4" ? "900 40px Inter, -apple-system, sans-serif" : "900 60px Inter, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,0.75)";
+    ctx.shadowBlur = 14;
+    ctx.fillText(lbl, 0, 2);
   } else if (card.value === "skip") {
     ctx.strokeStyle = ink;
     ctx.lineWidth = 18;
@@ -391,7 +486,7 @@ export function createUnoScene3D(container, callbacks = {}) {
     0.1,
     100
   );
-  camera.position.set(0, 7.6, 8.8);
+  camera.position.set(0, 8.2, 9.8);
 
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -417,7 +512,7 @@ export function createUnoScene3D(container, callbacks = {}) {
   controls.maxDistance = 14.5;
   controls.minPolarAngle = 0.32;
   controls.maxPolarAngle = 1.08;
-  controls.target.set(0, 0.2, -0.35);
+  controls.target.set(0, 0.15, -0.1);
 
   // Lighting
   const hemiLight = new THREE.HemisphereLight(0xf4f8ff, 0x8ca6c9, isDark ? 0.65 : 1.15);
@@ -608,6 +703,25 @@ export function createUnoScene3D(container, callbacks = {}) {
   scene.add(opponentsGroup);
   const opponentSpotlights = new Map();
 
+  function orderedOpponents(players, viewerId) {
+    if (!players || players.length === 0) return [];
+    const idx = players.findIndex((p) => p.id === viewerId);
+    if (idx === -1) return players.filter((p) => p.id !== viewerId);
+    const rotated = [];
+    for (let i = 1; i < players.length; i++) {
+      rotated.push(players[(idx + i) % players.length]);
+    }
+    return rotated;
+  }
+
+  function seatAngleForIndex(i, n) {
+    // Clockwise from viewer's seat: Left (-PI/2) -> Front (0) -> Right (+PI/2)
+    if (n === 1) return 0;
+    if (n === 2) return i === 0 ? -Math.PI * 0.46 : Math.PI * 0.46;
+    if (n === 3) return i === 0 ? -Math.PI * 0.5 : i === 1 ? 0 : Math.PI * 0.5;
+    return -Math.PI * 0.54 + (i / (n - 1)) * (Math.PI * 1.08);
+  }
+
   function rebuildOpponents(game, viewerId) {
     while (opponentsGroup.children.length > 0) {
       opponentsGroup.remove(opponentsGroup.children.pop());
@@ -615,17 +729,16 @@ export function createUnoScene3D(container, callbacks = {}) {
     opponentSeatMap.clear();
     opponentSpotlights.clear();
 
-    const opps = (game?.players || []).filter((p) => p.id !== viewerId);
+    const opps = orderedOpponents(game?.players || [], viewerId);
     if (opps.length === 0) return;
 
     const n = opps.length;
-    const radius = 4.95;
-    const arcSpan = n === 1 ? 0 : Math.min(Math.PI * 0.82, 0.48 + n * 0.24);
+    const radius = 5.05;
 
     opps.forEach((p, i) => {
-      const angle = n === 1 ? 0 : -arcSpan / 2 + (i / (n - 1)) * arcSpan;
+      const angle = seatAngleForIndex(i, n);
       const x = Math.sin(angle) * radius;
-      const z = -Math.cos(angle) * radius * 0.88 - 0.15;
+      const z = -Math.cos(angle) * radius * 0.86 - 0.05;
       const rotY = -angle;
 
       const seat = new THREE.Group();
@@ -638,14 +751,22 @@ export function createUnoScene3D(container, callbacks = {}) {
         rotY
       });
 
-      // Turn Spotlight Pad on tabletop
-      const isTurn = game.status === "playing" && game.currentPlayerId === p.id;
-      const isVuln = game.unoVulnerableId === p.id && p.cardCount === 1;
-      const padColor = isVuln ? 0xf5b700 : isTurn ? COLOR_HEX[game.activeColor] || COLOR_HEX.blue : isDark ? 0x334155 : 0xcbd5e1;
+      const isElim = Boolean(p.eliminated);
+      const isTurn = !isElim && game.status === "playing" && game.currentPlayerId === p.id;
+      const isVuln = !isElim && game.unoVulnerableId === p.id && p.cardCount === 1;
+      const padColor = isElim
+        ? 0x7f1d1d
+        : isVuln
+        ? 0xf5b700
+        : isTurn
+        ? COLOR_HEX[game.activeColor] || COLOR_HEX.blue
+        : isDark
+        ? 0x334155
+        : 0xcbd5e1;
       const padMat = new THREE.MeshBasicMaterial({
         color: padColor,
         transparent: true,
-        opacity: isTurn || isVuln ? 0.52 : 0.2,
+        opacity: isElim ? 0.28 : isTurn || isVuln ? 0.56 : 0.2,
         side: THREE.DoubleSide
       });
       const pad = new THREE.Mesh(new THREE.CircleGeometry(0.95, 32), padMat);
@@ -656,9 +777,11 @@ export function createUnoScene3D(container, callbacks = {}) {
         opponentSpotlights.set(p.id, padMat);
       }
 
+      if (isElim) return;
+
       // 3D curved fan of face-down cards
-      const fanCount = Math.max(0, Math.min(11, p.cardCount));
-      const spread = fanCount <= 1 ? 0 : Math.min(1.5, 0.22 * fanCount);
+      const fanCount = Math.max(0, Math.min(13, p.cardCount));
+      const spread = fanCount <= 1 ? 0 : Math.min(1.8, 0.22 * fanCount);
       for (let c = 0; c < fanCount; c++) {
         const cm = createCardMesh(null, false);
         cm.scale.setScalar(0.56);

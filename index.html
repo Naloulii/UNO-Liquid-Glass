@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
   <script>
     try {
       if (localStorage.getItem("ulg_theme") === "dark") {
@@ -72,6 +72,7 @@
       </div>
 
       <div class="topbar-group glass-pill">
+        <span class="nomercy-pill hidden" id="hud-nomercy-badge">🔥 NO MERCY</span>
         <span class="round-badge" id="hud-round-badge">Manche 1</span>
         <button type="button" class="icon-btn" id="btn-sound-toggle" title="Son" aria-label="Son">🔊</button>
         <button type="button" class="icon-btn" id="btn-theme-toggle" title="Mode sombre / clair" aria-label="Thème">🌙</button>
@@ -81,8 +82,12 @@
       </div>
     </header>
 
-    <!-- Opponents Arc -->
-    <section id="opponents-bar" class="opponents-bar" aria-label="Adversaires"></section>
+    <!-- Opponents Seated Around the Table (Left / Front / Right) -->
+    <section id="opponents-stage" class="opponents-stage" aria-label="Adversaires">
+      <div id="seat-top" class="seat-zone seat-top"></div>
+      <div id="seat-left" class="seat-zone seat-left"></div>
+      <div id="seat-right" class="seat-zone seat-right"></div>
+    </section>
 
     <!-- Center Glass Arena (Draw Deck + Direction Halo + Discard Pile) -->
     <section class="center-arena">
@@ -208,6 +213,10 @@
           </div>
 
           <div class="rules-box">
+            <label class="toggle-row nomercy-toggle">
+              <input type="checkbox" id="chk-no-mercy" />
+              <span>🔥 <strong>UNO No Mercy</strong> (élimination à 25 cartes, +6/+10, Tout Passer…)</span>
+            </label>
             <div class="field-row">
               <label>Cumul +2 / +4</label>
               <div class="pill-choice-row" id="stack-mode-choices">
@@ -267,6 +276,10 @@
         </div>
 
         <div class="rules-box compact" id="waiting-rules-box">
+          <label class="toggle-row compact nomercy-toggle">
+            <input type="checkbox" id="chk-waiting-no-mercy" />
+            <span>🔥 <strong>UNO No Mercy</strong></span>
+          </label>
           <div class="pill-choice-row" id="waiting-stack-choices">
             <button type="button" class="choice-pill" data-stack="none">Aucun</button>
             <button type="button" class="choice-pill active" data-stack="same">+2/+2 &amp; +4/+4</button>
@@ -342,6 +355,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=3"></script>
+  <script type="module" src="./js/main.js?v=4"></script>
 </body>
 </html>
