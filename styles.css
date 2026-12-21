@@ -1694,3 +1694,24 @@ html[data-theme="dark"] .seg-btn.active {
   .opp-card { padding: 6px 10px; }
   .opp-avatar { display: none; }
 }
+
+/* Direct Invite Link Mode (?room=CODE) */
+.invite-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding-top: 4px;
+}
+.invite-badge {
+  align-self: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(0, 122, 255, 0.14);
+  border: 1px solid rgba(0, 122, 255, 0.28);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.invite-badge strong {
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}

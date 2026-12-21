@@ -202,6 +202,7 @@ function renderServerStatus(status) {
 function renderWaitingRoom() {
   if (!roomState || roomState.phase !== "lobby") return;
   $("lobby-overlay").classList.remove("hidden");
+  $("invite-panel").classList.add("hidden");
   $("lobby-entry").classList.add("hidden");
   $("lobby-waiting").classList.remove("hidden");
 
@@ -594,9 +595,14 @@ function returnToLobby() {
   $("swap-modal").classList.add("hidden");
   $("roundover-modal").classList.add("hidden");
   $("lobby-waiting").classList.add("hidden");
+  $("invite-panel").classList.add("hidden");
   $("lobby-entry").classList.remove("hidden");
   $("lobby-overlay").classList.remove("hidden");
   $("sidepanel").classList.remove("open");
+  inviteCode = null;
+  const u = new URL(window.location.href);
+  u.searchParams.delete("room");
+  history.replaceState(null, "", u.pathname + u.search);
   scene3d.setPreviewMode();
 }
 
@@ -918,12 +924,47 @@ applySoundIcon();
 renderServerStatus(net.getServerStatus());
 
 const params = new URLSearchParams(window.location.search);
-if (params.get("room")) {
-  $("input-room-code").value = params.get("room").toUpperCase().slice(0, 6);
+let inviteCode = null;
+const rawRoom = params.get("room");
+if (rawRoom) {
+  const cleanCode = rawRoom.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  $("input-room-code").value = cleanCode;
+  if (cleanCode.length >= 4) {
+    inviteCode = cleanCode;
+    $("invite-room-code").textContent = cleanCode;
+    $("input-invite-name").value = $("input-player-name").value;
+    $("lobby-entry").classList.add("hidden");
+    $("invite-panel").classList.remove("hidden");
+    setTimeout(() => $("input-invite-name").focus(), 80);
+
+    const submitInvite = () => {
+      audio.playClick();
+      const name = $("input-invite-name").value.trim();
+      if (name) {
+        $("input-player-name").value = name;
+        try { localStorage.setItem(STORAGE.name, name); } catch {}
+      }
+      doJoinRoom(inviteCode);
+    };
+    $("btn-invite-join").addEventListener("click", submitInvite);
+    $("input-invite-name").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); submitInvite(); }
+    });
+    $("btn-invite-full-menu").addEventListener("click", () => {
+      audio.playClick();
+      inviteCode = null;
+      $("invite-panel").classList.add("hidden");
+      $("lobby-entry").classList.remove("hidden");
+      showLobbyError("");
+      const u = new URL(window.location.href);
+      u.searchParams.delete("room");
+      history.replaceState(null, "", u.pathname + u.search);
+    });
+  }
 }
 
 const savedSession = loadSession();
-if (savedSession?.code && savedSession?.token) {
+if (!inviteCode && savedSession?.code && savedSession?.token) {
   $("rejoin-code").textContent = savedSession.code;
   $("rejoin-banner").classList.remove("hidden");
   $("btn-rejoin").addEventListener("click", () => {

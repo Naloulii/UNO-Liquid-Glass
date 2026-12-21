@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
   <script>
     try {
       if (localStorage.getItem("ulg_theme") === "dark") {
@@ -180,6 +180,17 @@
           <button type="button" class="icon-btn" id="btn-lobby-sound" title="Son" aria-label="Son">🔊</button>
           <button type="button" class="icon-btn" id="btn-lobby-theme" title="Thème" aria-label="Thème">🌙</button>
         </div>
+      </div>
+
+      <!-- STEP 0: Direct Invite Link Mode (?room=CODE) -->
+      <div id="invite-panel" class="invite-panel hidden">
+        <div class="invite-badge">Invitation · Salon <strong id="invite-room-code">------</strong></div>
+        <div class="field-row">
+          <label for="input-invite-name">Votre pseudo</label>
+          <input type="text" id="input-invite-name" class="glass-input" placeholder="Ex. Alex" maxlength="20" autocomplete="off" />
+        </div>
+        <button type="button" class="btn btn-primary btn-lg" id="btn-invite-join">Rejoindre</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-invite-full-menu">Menu complet</button>
       </div>
 
       <!-- STEP 1: Entry -->
@@ -355,6 +366,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=4"></script>
+  <script type="module" src="./js/main.js?v=5"></script>
 </body>
 </html>
