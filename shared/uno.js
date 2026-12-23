@@ -90,43 +90,46 @@ export function cardLabelFr(card) {
   return `${card.value} ${col}`;
 }
 
-export function createDeck({ noMercy = false } = {}) {
+export function createDeck({ noMercy = false, deckCopies = 1 } = {}) {
   const deck = [];
   let seq = 1;
+  const copies = Math.max(1, Math.floor(Number(deckCopies) || 1));
   const push = (color, value) => {
     deck.push({ id: `c_${seq++}`, color, value });
   };
 
-  for (const color of COLORS) {
-    push(color, "0");
-    for (let n = 1; n <= 9; n++) {
-      push(color, String(n));
-      push(color, String(n));
-    }
-    for (const action of ["skip", "reverse", "draw2"]) {
-      push(color, action);
-      push(color, action);
-    }
-    if (noMercy) {
-      for (const nmAction of ["draw4", "skipAll", "discardAll"]) {
-        push(color, nmAction);
-        push(color, nmAction);
+  for (let copy = 0; copy < copies; copy++) {
+    for (const color of COLORS) {
+      push(color, "0");
+      for (let n = 1; n <= 9; n++) {
+        push(color, String(n));
+        push(color, String(n));
+      }
+      for (const action of ["skip", "reverse", "draw2"]) {
+        push(color, action);
+        push(color, action);
+      }
+      if (noMercy) {
+        for (const nmAction of ["draw4", "skipAll", "discardAll"]) {
+          push(color, nmAction);
+          push(color, nmAction);
+        }
       }
     }
-  }
 
-  for (let i = 0; i < 4; i++) {
-    push("wild", "wild");
-    push("wild", "wild4");
-  }
-
-  if (noMercy) {
     for (let i = 0; i < 4; i++) {
-      push("wild", "wildRev4");
-      push("wild", "wild6");
+      push("wild", "wild");
+      push("wild", "wild4");
     }
-    for (let i = 0; i < 2; i++) {
-      push("wild", "wild10");
+
+    if (noMercy) {
+      for (let i = 0; i < 4; i++) {
+        push("wild", "wildRev4");
+        push("wild", "wild6");
+      }
+      for (let i = 0; i < 2; i++) {
+        push("wild", "wild10");
+      }
     }
   }
 
@@ -309,7 +312,9 @@ export function createUnoGame({ players, stackDraw, rules, roundNumber = 1 }) {
   }
 
   const normalizedRules = normalizeRules(rules ?? (typeof stackDraw === "boolean" ? { stackDraw } : {}));
-  const deck = shuffle(createDeck({ noMercy: normalizedRules.noMercy }));
+  const cardsPerDeck = normalizedRules.noMercy ? 160 : 108;
+  const deckCopies = Math.max(1, Math.ceil((players.length * 7 + 40) / cardsPerDeck));
+  const deck = shuffle(createDeck({ noMercy: normalizedRules.noMercy, deckCopies }));
   const gamePlayers = players.map((p) => ({
     id: p.id,
     name: p.name,

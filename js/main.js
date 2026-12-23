@@ -221,7 +221,7 @@ function renderWaitingRoom() {
   $("chk-waiting-seven-zero").disabled = !isHost;
   $("chk-waiting-uno-penalty").checked = Boolean(rules.unoPenalty);
   $("chk-waiting-uno-penalty").disabled = !isHost;
-  $("btn-add-bot").classList.toggle("hidden", !isHost || roomState.members.length >= 8);
+  $("btn-add-bot").classList.toggle("hidden", !isHost);
   $("btn-start-online").classList.toggle("hidden", !isHost);
   $("btn-start-online").disabled = roomState.members.length < 2;
 
@@ -303,14 +303,16 @@ function renderGame() {
     topList.push(opps[1]);
     rightList.push(opps[2]);
   } else {
+    const leftCount = Math.ceil(opps.length / 3);
+    const rightCount = Math.ceil(opps.length / 3);
+    const topCount = Math.max(0, opps.length - leftCount - rightCount);
     opps.forEach((p, idx) => {
-      if (idx === 0) leftList.push(p);
-      else if (idx === opps.length - 1) rightList.push(p);
-      else if (idx === 1 && opps.length >= 5) leftList.push(p);
-      else if (idx === opps.length - 2 && opps.length >= 6) rightList.push(p);
-      else topList.push(p);
+      if (idx < leftCount) leftList.push(p);
+      else if (idx < leftCount + topCount) topList.push(p);
+      else rightList.push(p);
     });
   }
+  $("opponents-stage").classList.toggle("many-opponents", opps.length > 5);
   $("seat-left").innerHTML = leftList.map(renderOppCard).join("");
   $("seat-top").innerHTML = topList.map(renderOppCard).join("");
   $("seat-right").innerHTML = rightList.map(renderOppCard).join("");
@@ -619,13 +621,24 @@ document.querySelectorAll(".seg-btn").forEach((btn) => {
   });
 });
 
-// Solo count pills
+// Solo count pills + custom uncapped input
+const soloCountInput = $("input-solo-count");
 document.querySelectorAll("#solo-count-choices .choice-pill").forEach((btn) => {
   btn.addEventListener("click", () => {
     audio.playClick();
-    soloCount = Number(btn.dataset.count) || 4;
+    soloCount = Math.max(2, Number(btn.dataset.count) || 4);
+    soloCountInput.value = String(soloCount);
     document.querySelectorAll("#solo-count-choices .choice-pill").forEach((b) => b.classList.toggle("active", b === btn));
   });
+});
+soloCountInput.addEventListener("input", () => {
+  const val = Math.floor(Number(soloCountInput.value));
+  if (Number.isFinite(val) && val >= 2) {
+    soloCount = val;
+    document.querySelectorAll("#solo-count-choices .choice-pill").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.count) === soloCount);
+    });
+  }
 });
 
 // Lobby No Mercy preset toggle

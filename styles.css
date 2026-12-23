@@ -603,6 +603,10 @@ body.mode-3d .my-status-row {
   transform: translateY(-50%);
   flex-direction: column;
   align-items: flex-start;
+  flex-wrap: nowrap;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding-right: 4px;
   z-index: 8;
 }
 
@@ -613,7 +617,46 @@ body.mode-3d .my-status-row {
   transform: translateY(-50%);
   flex-direction: column;
   align-items: flex-end;
+  flex-wrap: nowrap;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding-left: 4px;
   z-index: 8;
+}
+
+.opponents-stage.many-opponents .opp-card {
+  padding: 5px 10px;
+  gap: 7px;
+  border-radius: 15px;
+}
+
+.opponents-stage.many-opponents .opp-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 0.74rem;
+  border-radius: 9px;
+}
+
+.opponents-stage.many-opponents .opp-name {
+  font-size: 0.76rem;
+}
+
+.opponents-stage.many-opponents .opp-sub {
+  font-size: 0.66rem;
+}
+
+.opponents-stage.many-opponents .opp-cards-badge {
+  min-width: 24px;
+  height: 26px;
+  font-size: 0.76rem;
+}
+
+.solo-count-input {
+  max-width: 78px;
+  padding: 6px 10px;
+  text-align: center;
+  font-weight: 800;
+  border-radius: 999px;
 }
 
 .opp-card {

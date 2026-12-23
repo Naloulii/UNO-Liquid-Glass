@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
   <script>
     try {
       if (localStorage.getItem("ulg_theme") === "dark") {
@@ -215,11 +215,13 @@
           </div>
 
           <div class="field-row hidden" id="field-solo-count">
-            <label>Nombre de joueurs</label>
+            <label for="input-solo-count">Nombre de joueurs (illimité)</label>
             <div class="pill-choice-row" id="solo-count-choices">
-              <button type="button" class="choice-pill" data-count="2">2 joueurs</button>
-              <button type="button" class="choice-pill" data-count="3">3 joueurs</button>
-              <button type="button" class="choice-pill active" data-count="4">4 joueurs</button>
+              <button type="button" class="choice-pill" data-count="2">2</button>
+              <button type="button" class="choice-pill active" data-count="4">4</button>
+              <button type="button" class="choice-pill" data-count="6">6</button>
+              <button type="button" class="choice-pill" data-count="10">10</button>
+              <input type="number" id="input-solo-count" class="glass-input solo-count-input" value="4" min="2" step="1" aria-label="Nombre de joueurs personnalisé" />
             </div>
           </div>
 
@@ -366,6 +368,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=5"></script>
+  <script type="module" src="./js/main.js?v=6"></script>
 </body>
 </html>

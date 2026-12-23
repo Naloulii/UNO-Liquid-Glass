@@ -22,7 +22,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_PLAYERS = 8;
 const STALE_ROOM_MS = 2 * 60 * 60 * 1000;
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -274,8 +273,8 @@ io.on("connection", (socket) => {
       return;
     }
 
-    // Join waiting lobby if room not full
-    if (room.phase === "lobby" && room.members.length < MAX_PLAYERS) {
+    // Join waiting lobby (unlimited players)
+    if (room.phase === "lobby") {
       const player = {
         id: makeId("p"),
         name: playerName,
@@ -323,7 +322,6 @@ io.on("connection", (socket) => {
     if (!room || room.phase !== "lobby") return ack?.({ ok: false });
     const me = findMemberBySocket(room, socket.id);
     if (!me || me.id !== room.hostId) return ack?.({ ok: false, error: "Réservé à l'hôte." });
-    if (room.members.length >= MAX_PLAYERS) return ack?.({ ok: false, error: "Salon complet." });
 
     const bot = {
       id: makeId("bot"),

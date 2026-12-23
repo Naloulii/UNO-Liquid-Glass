@@ -167,7 +167,7 @@ export function createNetClient() {
     clearBotTimer();
     mode = "solo";
     const normalized = normalizeRules(rules ?? (typeof stackDraw === "boolean" ? { stackDraw } : {}));
-    const count = Math.max(2, Math.min(4, Number(totalPlayers) || 4));
+    const count = Math.max(2, Math.floor(Number(totalPlayers) || 4));
     const players = [{ id: "human", name: playerName || "Vous", isBot: false, score: 0 }];
     for (let i = 1; i < count; i++) {
       players.push({ id: `bot_${i}`, name: BOT_NAMES[i - 1] || `Bot ${i}`, isBot: true, score: 0 });

@@ -754,6 +754,7 @@ export function createUnoScene3D(container, callbacks = {}) {
       const isElim = Boolean(p.eliminated);
       const isTurn = !isElim && game.status === "playing" && game.currentPlayerId === p.id;
       const isVuln = !isElim && game.unoVulnerableId === p.id && p.cardCount === 1;
+      const padScale = n > 12 ? 0.52 : n > 7 ? 0.72 : 1;
       const padColor = isElim
         ? 0x7f1d1d
         : isVuln
@@ -769,7 +770,7 @@ export function createUnoScene3D(container, callbacks = {}) {
         opacity: isElim ? 0.28 : isTurn || isVuln ? 0.56 : 0.2,
         side: THREE.DoubleSide
       });
-      const pad = new THREE.Mesh(new THREE.CircleGeometry(0.95, 32), padMat);
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(0.95 * padScale, 32), padMat);
       pad.rotation.x = -Math.PI / 2;
       pad.position.y = 0.015;
       seat.add(pad);
@@ -779,14 +780,16 @@ export function createUnoScene3D(container, callbacks = {}) {
 
       if (isElim) return;
 
-      // 3D curved fan of face-down cards
-      const fanCount = Math.max(0, Math.min(13, p.cardCount));
-      const spread = fanCount <= 1 ? 0 : Math.min(1.8, 0.22 * fanCount);
+      // 3D curved fan of face-down cards (scales gracefully for many players)
+      const maxFan = n > 14 ? 4 : n > 8 ? 6 : n > 5 ? 9 : 13;
+      const fanCount = Math.max(0, Math.min(maxFan, p.cardCount));
+      const cardScale = n > 14 ? 0.34 : n > 8 ? 0.44 : 0.56;
+      const spread = fanCount <= 1 ? 0 : Math.min(1.8 * (cardScale / 0.56), 0.22 * (cardScale / 0.56) * fanCount);
       for (let c = 0; c < fanCount; c++) {
         const cm = createCardMesh(null, false);
-        cm.scale.setScalar(0.56);
+        cm.scale.setScalar(cardScale);
         const t = fanCount <= 1 ? 0 : c / (fanCount - 1) - 0.5;
-        cm.position.set(t * spread, 0.58 + Math.abs(t) * -0.06, Math.abs(t) * 0.08 + c * 0.012);
+        cm.position.set(t * spread, 0.52 * (cardScale / 0.56) + 0.08 + Math.abs(t) * -0.04, Math.abs(t) * 0.06 + c * 0.012);
         cm.rotation.x = Math.PI * 0.42;
         cm.rotation.z = -t * 0.58;
         seat.add(cm);
