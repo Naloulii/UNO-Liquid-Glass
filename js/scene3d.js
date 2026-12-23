@@ -774,6 +774,16 @@ export function createUnoScene3D(container, callbacks = {}) {
       pad.rotation.x = -Math.PI / 2;
       pad.position.y = 0.015;
       seat.add(pad);
+      if (game.rules?.teamsEnabled && typeof p.teamId === "number") {
+        const teamHex = [0x007aff, 0xff3b5c, 0x16c784, 0xf5b700][p.teamId % 4];
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.95 * padScale, 1.07 * padScale, 32),
+          new THREE.MeshBasicMaterial({ color: teamHex, transparent: true, opacity: isElim ? 0.25 : 0.85, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.02;
+        seat.add(ring);
+      }
       if (isTurn || isVuln) {
         opponentSpotlights.set(p.id, padMat);
       }

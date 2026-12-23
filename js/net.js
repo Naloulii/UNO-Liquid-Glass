@@ -116,10 +116,12 @@ export function createNetClient() {
       rules: { ...solo.rules },
       stackDraw: solo.rules.stackMode !== "none",
       roundNumber: g.roundNumber,
+      teamScores: { ...(g.teamScores || {}) },
       members: g.players.map((p) => ({
         id: p.id,
         name: p.name,
         isBot: p.isBot,
+        teamId: p.teamId ?? null,
         connected: true,
         score: p.score
       })),
@@ -168,15 +170,23 @@ export function createNetClient() {
     mode = "solo";
     const normalized = normalizeRules(rules ?? (typeof stackDraw === "boolean" ? { stackDraw } : {}));
     const count = Math.max(2, Math.floor(Number(totalPlayers) || 4));
-    const players = [{ id: "human", name: playerName || "Vous", isBot: false, score: 0 }];
+    const tc = normalized.teamCount || 2;
+    const players = [{ id: "human", name: playerName || "Vous", isBot: false, teamId: normalized.teamsEnabled ? 0 : null, score: 0 }];
     for (let i = 1; i < count; i++) {
-      players.push({ id: `bot_${i}`, name: BOT_NAMES[i - 1] || `Bot ${i}`, isBot: true, score: 0 });
+      players.push({
+        id: `bot_${i}`,
+        name: BOT_NAMES[i - 1] || `Bot ${i}`,
+        isBot: true,
+        teamId: normalized.teamsEnabled ? i % tc : null,
+        score: 0
+      });
     }
     solo = {
       rules: normalized,
       players,
+      teamScores: {},
       roundNumber: 1,
-      game: createUnoGame({ players, rules: normalized, roundNumber: 1 })
+      game: createUnoGame({ players, rules: normalized, teamScores: {}, roundNumber: 1 })
     };
     const snap = buildSoloSnapshot();
     emit("game_event", { event: "start" });
@@ -211,6 +221,10 @@ export function createNetClient() {
 
   function removeBot(botId, cb) {
     if (mode === "online") ioSocket?.emit("remove_bot", { botId }, (res) => cb?.(res));
+  }
+
+  function setTeam(memberId, teamId, cb) {
+    if (mode === "online") ioSocket?.emit("set_team", { memberId, teamId }, (res) => cb?.(res));
   }
 
   function toggleOption(payload, cb) {
@@ -304,12 +318,16 @@ export function createNetClient() {
       id: p.id,
       name: p.name,
       isBot: p.isBot,
+      teamId: p.teamId ?? null,
       score: p.score
     }));
+    const carriedTeamScores = { ...(solo.game.teamScores || {}) };
     solo.roundNumber++;
+    solo.teamScores = carriedTeamScores;
     solo.game = createUnoGame({
       players: carried,
       rules: solo.rules,
+      teamScores: carriedTeamScores,
       roundNumber: solo.roundNumber
     });
     emit("game_event", { event: "start" });
@@ -344,6 +362,7 @@ export function createNetClient() {
     joinRoom,
     addBot,
     removeBot,
+    setTeam,
     toggleOption,
     startGame,
     play,

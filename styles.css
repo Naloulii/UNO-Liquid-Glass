@@ -1758,3 +1758,65 @@ html[data-theme="dark"] .seg-btn.active {
   letter-spacing: 0.1em;
   color: var(--accent);
 }
+
+/* Team Mode (Équipes) */
+.team-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.team-chip.team-blue { background: linear-gradient(135deg, #3b82f6, #1d4ed8); }
+.team-chip.team-red { background: linear-gradient(135deg, #ff5d7a, #c9183e); }
+.team-chip.team-green { background: linear-gradient(135deg, #22c55e, #098a57); }
+.team-chip.team-yellow { background: linear-gradient(135deg, #facc15, #ca8a04); color: #1f2937; }
+
+.team-pick-btn {
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.team-pick-btn:hover:not(:disabled) { transform: scale(1.06); }
+.team-pick-btn:disabled { cursor: default; opacity: 0.85; }
+
+.opp-card.team-blue { border-color: rgba(59, 130, 246, 0.65); }
+.opp-card.team-red { border-color: rgba(255, 59, 92, 0.65); }
+.opp-card.team-green { border-color: rgba(22, 199, 132, 0.65); }
+.opp-card.team-yellow { border-color: rgba(245, 183, 0, 0.72); }
+
+.teammate-tag {
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: var(--ink);
+}
+
+.score-row-team {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+.score-row-team .score-team-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.score-row-team .score-team-members {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  text-align: left;
+}

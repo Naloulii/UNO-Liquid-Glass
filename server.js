@@ -69,6 +69,29 @@ function pushChat(room, text, type = "system", sender = "Système") {
   if (room.chat.length > 80) room.chat.shift();
 }
 
+function nextBalancedTeam(room) {
+  const count = room.rules.teamCount || 2;
+  const totals = Array(count).fill(0);
+  for (const m of room.members) {
+    const tid = typeof m.teamId === "number" && m.teamId >= 0 && m.teamId < count ? m.teamId : 0;
+    totals[tid]++;
+  }
+  let best = 0;
+  for (let i = 1; i < count; i++) {
+    if (totals[i] < totals[best]) best = i;
+  }
+  return best;
+}
+
+function normalizeMemberTeams(room) {
+  const count = room.rules.teamCount || 2;
+  room.members.forEach((m, idx) => {
+    if (typeof m.teamId !== "number" || m.teamId < 0 || m.teamId >= count) {
+      m.teamId = idx % count;
+    }
+  });
+}
+
 function buildStateForViewer(room, viewerId) {
   return {
     code: room.code,
@@ -77,10 +100,12 @@ function buildStateForViewer(room, viewerId) {
     rules: { ...room.rules },
     stackDraw: room.rules.stackMode !== "none",
     roundNumber: room.roundNumber,
+    teamScores: { ...(room.teamScores || {}) },
     members: room.members.map((m) => ({
       id: m.id,
       name: m.name,
       isBot: m.isBot,
+      teamId: typeof m.teamId === "number" ? m.teamId : 0,
       connected: m.isBot ? true : m.connected,
       score: m.score
     })),
@@ -117,6 +142,9 @@ function syncScoresFromGame(room) {
   for (const gp of room.game.players) {
     const member = room.members.find((m) => m.id === gp.id);
     if (member) member.score = gp.score;
+  }
+  if (room.game.teamScores) {
+    room.teamScores = { ...room.game.teamScores };
   }
 }
 
@@ -205,6 +233,7 @@ io.on("connection", (socket) => {
       id: makeId("p"),
       name: playerName,
       isBot: false,
+      teamId: 0,
       token: makeToken(),
       socketId: socket.id,
       connected: true,
@@ -217,6 +246,7 @@ io.on("connection", (socket) => {
       hostId: host.id,
       rules,
       roundNumber: 1,
+      teamScores: {},
       members: [host],
       spectators: new Set(),
       game: null,
@@ -279,6 +309,7 @@ io.on("connection", (socket) => {
         id: makeId("p"),
         name: playerName,
         isBot: false,
+        teamId: nextBalancedTeam(room),
         token: makeToken(),
         socketId: socket.id,
         connected: true,
@@ -327,6 +358,7 @@ io.on("connection", (socket) => {
       id: makeId("bot"),
       name: nextBotName(room),
       isBot: true,
+      teamId: nextBalancedTeam(room),
       token: null,
       socketId: null,
       connected: true,
@@ -354,6 +386,26 @@ io.on("connection", (socket) => {
     ack?.({ ok: true });
   });
 
+  socket.on("set_team", (payload = {}, ack) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || room.phase !== "lobby") return ack?.({ ok: false });
+    const me = findMemberBySocket(room, socket.id);
+    if (!me) return ack?.({ ok: false });
+    const targetId = payload.memberId || me.id;
+    const target = room.members.find((m) => m.id === targetId);
+    if (!target) return ack?.({ ok: false });
+    if (target.id !== me.id && me.id !== room.hostId) {
+      return ack?.({ ok: false, error: "Seul l'hôte peut déplacer les autres joueurs." });
+    }
+    const teamId = Math.floor(Number(payload.teamId));
+    const maxTeams = room.rules.teamCount || 2;
+    if (!Number.isFinite(teamId) || teamId < 0 || teamId >= maxTeams) return ack?.({ ok: false });
+    target.teamId = teamId;
+    room.updatedAt = Date.now();
+    broadcastRoom(room);
+    ack?.({ ok: true });
+  });
+
   socket.on("toggle_option", (payload = {}, ack) => {
     const room = rooms.get(socket.data.roomCode);
     if (!room || room.phase !== "lobby") return ack?.({ ok: false });
@@ -362,6 +414,7 @@ io.on("connection", (socket) => {
 
     const incoming = payload.rules && typeof payload.rules === "object" ? payload.rules : payload;
     room.rules = normalizeRules({ ...room.rules, ...incoming });
+    normalizeMemberTeams(room);
     room.updatedAt = Date.now();
     broadcastRoom(room);
     ack?.({ ok: true });
@@ -375,12 +428,21 @@ io.on("connection", (socket) => {
     if (room.members.length < 2) {
       return ack?.({ ok: false, error: "Ajoutez un joueur ou un bot (minimum 2)." });
     }
+    if (room.rules.teamsEnabled) {
+      normalizeMemberTeams(room);
+      const distinctTeams = new Set(room.members.map((m) => m.teamId));
+      if (distinctTeams.size < 2) {
+        return ack?.({ ok: false, error: "Répartissez les joueurs dans au moins 2 équipes." });
+      }
+    }
 
     room.phase = "playing";
     room.roundNumber = 1;
+    room.teamScores = {};
     room.game = createUnoGame({
       players: room.members,
       rules: room.rules,
+      teamScores: room.teamScores,
       roundNumber: room.roundNumber
     });
     room.updatedAt = Date.now();
@@ -482,6 +544,7 @@ io.on("connection", (socket) => {
     room.game = createUnoGame({
       players: room.members,
       rules: room.rules,
+      teamScores: room.teamScores,
       roundNumber: room.roundNumber
     });
     room.updatedAt = Date.now();

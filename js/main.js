@@ -1,5 +1,5 @@
-// Main controller for UNO Liquid Glass (Online 2-8 players & Solo vs IA)
-import { COLOR_LABELS_FR } from "../shared/uno.js";
+// Main controller for UNO Liquid Glass (Online & Solo vs IA, Unlimited Players, Team Mode)
+import { COLOR_LABELS_FR, TEAMS } from "../shared/uno.js";
 import { createNetClient } from "./net.js";
 import { createAudio } from "./audio.js";
 import { renderCardHTML } from "./cards.js";
@@ -45,6 +45,7 @@ const scene3d = createUnoScene3D($("scene-3d-container"), {
 });
 let soloCount = 4;
 let selectedStackMode = "same";
+let selectedTeamCount = 2;
 let myPlayerId = null;
 let myRole = "player";
 let roomCode = null;
@@ -62,8 +63,14 @@ function readLobbyRules() {
     stackMode: selectedStackMode,
     drawUntilPlayable: Boolean($("chk-draw-until").checked),
     sevenZero: Boolean($("chk-seven-zero").checked),
-    unoPenalty: Boolean($("chk-uno-penalty").checked)
+    unoPenalty: Boolean($("chk-uno-penalty").checked),
+    teamsEnabled: Boolean($("chk-teams").checked),
+    teamCount: selectedTeamCount
   };
+}
+
+function teamMeta(teamId) {
+  return TEAMS[teamId] || TEAMS[0];
 }
 
 function orderedOpponents(players, viewerId) {
@@ -221,6 +228,13 @@ function renderWaitingRoom() {
   $("chk-waiting-seven-zero").disabled = !isHost;
   $("chk-waiting-uno-penalty").checked = Boolean(rules.unoPenalty);
   $("chk-waiting-uno-penalty").disabled = !isHost;
+  $("chk-waiting-teams").checked = Boolean(rules.teamsEnabled);
+  $("chk-waiting-teams").disabled = !isHost;
+  $("waiting-team-count-choices").classList.toggle("hidden", !rules.teamsEnabled);
+  document.querySelectorAll("#waiting-team-count-choices .choice-pill").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.teams) === (rules.teamCount || 2));
+    btn.disabled = !isHost;
+  });
   $("btn-add-bot").classList.toggle("hidden", !isHost);
   $("btn-start-online").classList.toggle("hidden", !isHost);
   $("btn-start-online").disabled = roomState.members.length < 2;
@@ -231,9 +245,25 @@ function renderWaitingRoom() {
       const removeBtn = isHost && m.isBot
         ? `<button type="button" class="btn btn-ghost btn-sm btn-rm-bot" data-bot-id="${m.id}">✕</button>`
         : "";
-      return `<div class="wp-row"><span>${escapeHtml(m.name)}</span><span style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:var(--ink-soft);">${badge}${removeBtn}</span></div>`;
+      let teamBtn = "";
+      if (rules.teamsEnabled) {
+        const tm = teamMeta(m.teamId);
+        const canChange = isHost || m.id === myPlayerId;
+        teamBtn = `<button type="button" class="team-chip team-${tm.key} team-pick-btn" data-member-id="${m.id}" data-team-id="${tm.id}" ${canChange ? "" : "disabled"} title="${canChange ? "Changer d'équipe" : ""}">${tm.emoji} ${tm.short}</button>`;
+      }
+      return `<div class="wp-row"><span>${escapeHtml(m.name)}</span><span style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:var(--ink-soft);">${teamBtn}${badge}${removeBtn}</span></div>`;
     })
     .join("");
+
+  document.querySelectorAll(".team-pick-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      audio.playClick();
+      const maxTeams = rules.teamCount || 2;
+      const nextTeam = (Number(btn.dataset.teamId) + 1) % maxTeams;
+      net.setTeam(btn.dataset.memberId, nextTeam);
+    });
+  });
 
   document.querySelectorAll(".btn-rm-bot").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -265,6 +295,17 @@ function renderGame() {
   $("hud-round-badge").textContent = `Manche ${g.roundNumber}`;
   $("hud-nomercy-badge").classList.toggle("hidden", !g.rules?.noMercy);
 
+  const meObj = g.players.find((p) => p.id === myPlayerId);
+  const teamsOn = Boolean(g.rules?.teamsEnabled);
+  const hudTeam = $("hud-team-badge");
+  if (teamsOn && meObj && meObj.teamId !== null) {
+    const tm = teamMeta(meObj.teamId);
+    hudTeam.className = `team-chip team-${tm.key}`;
+    hudTeam.textContent = `${tm.emoji} ${tm.short}`;
+  } else {
+    hudTeam.className = "team-chip hidden";
+  }
+
   // Arena halo direction
   $("arena-halo").classList.toggle("reverse", g.direction === -1);
 
@@ -279,12 +320,17 @@ function renderGame() {
     const isDanger = !isElim && mercyLimit && p.cardCount >= 18;
     const initials = (p.name || "?").slice(0, 1).toUpperCase();
     const countLabel = isElim ? "💀" : mercyLimit ? `${p.cardCount}/${mercyLimit}` : `${p.cardCount}`;
+    const hasTeam = teamsOn && p.teamId !== null;
+    const tm = hasTeam ? teamMeta(p.teamId) : null;
+    const isMate = hasTeam && meObj && p.teamId === meObj.teamId;
+    const teamTag = tm ? `<span class="team-chip team-${tm.key}">${tm.emoji} ${tm.short}</span>` : "";
+    const mateTag = isMate ? `<span class="teammate-tag">Coéquipier</span>` : "";
     return `
-      <div class="opp-card glass-surface${isTurn ? " active-turn" : ""}${isVuln ? " vulnerable" : ""}${isElim ? " eliminated" : ""}">
+      <div class="opp-card glass-surface${tm ? ` team-${tm.key}` : ""}${isTurn ? " active-turn" : ""}${isVuln ? " vulnerable" : ""}${isElim ? " eliminated" : ""}">
         <div class="opp-avatar">${escapeHtml(initials)}</div>
         <div class="opp-info">
           <span class="opp-name">${escapeHtml(p.name)} ${p.isBot ? "🤖" : ""} ${!isElim && p.calledUno && p.cardCount === 1 ? '<span class="uno-mini-tag">UNO</span>' : ""}</span>
-          <span class="opp-sub">${isElim ? "Éliminé(e)" : `${p.score} pts`}</span>
+          <span class="opp-sub" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">${teamTag}${mateTag}${isElim ? "Éliminé(e)" : `${p.score} pts`}</span>
         </div>
         <div class="opp-cards-badge${isDanger ? " danger" : ""}" title="${p.cardCount} carte(s)">${countLabel}</div>
       </div>`;
@@ -354,12 +400,15 @@ function renderGame() {
     !me.calledUno;
   $("btn-call-uno").classList.toggle("hidden", !canCallUno);
 
+  const vulnPlayer = g.unoVulnerableId ? g.players.find((p) => p.id === g.unoVulnerableId) : null;
+  const vulnIsTeammate = Boolean(teamsOn && me && vulnPlayer && vulnPlayer.teamId === me.teamId);
   const canCounterUno =
     g.status === "playing" &&
     myRole === "player" &&
     Boolean(g.rules?.unoPenalty ?? true) &&
     Boolean(g.unoVulnerableId) &&
-    g.unoVulnerableId !== myPlayerId;
+    g.unoVulnerableId !== myPlayerId &&
+    !vulnIsTeammate;
   $("btn-counter-uno").classList.toggle("hidden", !canCounterUno);
 
   // My status row
@@ -528,18 +577,48 @@ function renderRoundOverModal() {
   shownRoundOverFor = sig;
 
   const winner = g.players.find((p) => p.id === g.winnerId);
-  const iWon = g.winnerId === myPlayerId;
-  $("roundover-icon").textContent = iWon ? "🏆" : "🎉";
-  $("roundover-title").textContent = iWon ? "Victoire !" : `${winner?.name || "Joueur"} gagne !`;
-  $("roundover-subtitle").textContent = `+${g.roundPoints} points remportés sur la manche ${g.roundNumber}`;
+  const meObj = g.players.find((p) => p.id === myPlayerId);
+  const isTeam = Boolean(g.rules?.teamsEnabled && g.winnerTeamId !== null && g.winnerTeamId !== undefined);
+  let iWon = g.winnerId === myPlayerId;
 
-  const sorted = [...g.players].sort((a, b) => b.score - a.score);
-  $("roundover-scoreboard").innerHTML = sorted
-    .map(
-      (p) =>
-        `<div class="score-row${p.id === g.winnerId ? " winner" : ""}"><span>${escapeHtml(p.name)}</span><span>${p.score} pts</span></div>`
-    )
-    .join("");
+  if (isTeam) {
+    const winTm = teamMeta(g.winnerTeamId);
+    iWon = Boolean(meObj && meObj.teamId === g.winnerTeamId);
+    $("roundover-icon").textContent = iWon ? "🏆" : winTm.emoji;
+    $("roundover-title").textContent = iWon ? `Victoire ! (${winTm.name})` : `${winTm.name} gagne !`;
+    $("roundover-subtitle").textContent = `Grâce à ${winner?.name || "un joueur"} · +${g.roundPoints} pts`;
+
+    const teamIds = [...new Set(g.players.map((p) => p.teamId).filter((t) => t !== null))];
+    const rows = teamIds
+      .map((tid) => {
+        const tm = teamMeta(tid);
+        const members = g.players.filter((p) => p.teamId === tid).map((p) => escapeHtml(p.name)).join(", ");
+        const pts = Number(g.teamScores?.[tid]) || 0;
+        return { tid, tm, members, pts };
+      })
+      .sort((a, b) => b.pts - a.pts);
+
+    $("roundover-scoreboard").innerHTML = rows
+      .map(
+        (r) => `<div class="score-row score-row-team${r.tid === g.winnerTeamId ? " winner" : ""}">
+          <div class="score-team-top"><span><span class="team-chip team-${r.tm.key}">${r.tm.emoji} ${r.tm.name}</span></span><span>${r.pts} pts</span></div>
+          <div class="score-team-members">${r.members}</div>
+        </div>`
+      )
+      .join("");
+  } else {
+    $("roundover-icon").textContent = iWon ? "🏆" : "🎉";
+    $("roundover-title").textContent = iWon ? "Victoire !" : `${winner?.name || "Joueur"} gagne !`;
+    $("roundover-subtitle").textContent = `+${g.roundPoints} points remportés sur la manche ${g.roundNumber}`;
+
+    const sorted = [...g.players].sort((a, b) => b.score - a.score);
+    $("roundover-scoreboard").innerHTML = sorted
+      .map(
+        (p) =>
+          `<div class="score-row${p.id === g.winnerId ? " winner" : ""}"><span>${escapeHtml(p.name)}</span><span>${p.score} pts</span></div>`
+      )
+      .join("");
+  }
 
   $("btn-next-round").classList.toggle("hidden", myRole === "spectator");
   if (iWon) audio.playWin();
@@ -651,6 +730,18 @@ $("chk-no-mercy").addEventListener("change", (e) => {
     $("chk-seven-zero").checked = true;
     showToast("🔥 Mode No Mercy activé (cumul Tout + règle 7-0) !");
   }
+});
+
+// Lobby team mode toggle & team count pills
+$("chk-teams").addEventListener("change", (e) => {
+  $("field-team-count").classList.toggle("hidden", !e.target.checked);
+});
+document.querySelectorAll("#team-count-choices .choice-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    audio.playClick();
+    selectedTeamCount = Number(btn.dataset.teams) || 2;
+    document.querySelectorAll("#team-count-choices .choice-pill").forEach((b) => b.classList.toggle("active", b === btn));
+  });
 });
 
 // Lobby stack mode pills
@@ -790,6 +881,16 @@ $("chk-waiting-seven-zero").addEventListener("change", (e) => {
 });
 $("chk-waiting-uno-penalty").addEventListener("change", (e) => {
   net.toggleOption({ unoPenalty: e.target.checked });
+});
+$("chk-waiting-teams").addEventListener("change", (e) => {
+  net.toggleOption({ teamsEnabled: e.target.checked });
+});
+document.querySelectorAll("#waiting-team-count-choices .choice-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (btn.disabled) return;
+    audio.playClick();
+    net.toggleOption({ teamCount: Number(btn.dataset.teams) || 2 });
+  });
 });
 $("btn-start-online").addEventListener("click", () => {
   audio.playClick();

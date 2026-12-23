@@ -46,12 +46,21 @@ export const CARD_POINTS = {
 
 export const BOT_NAMES = ["Nova", "Atlas", "Lumi", "Orion", "Zéphyr", "Sora", "Kael"];
 
+export const TEAMS = [
+  { id: 0, key: "blue", name: "Équipe Bleue", short: "Bleue", hex: 0x007aff, emoji: "🔵" },
+  { id: 1, key: "red", name: "Équipe Rouge", short: "Rouge", hex: 0xff3b5c, emoji: "🔴" },
+  { id: 2, key: "green", name: "Équipe Verte", short: "Verte", hex: 0x16c784, emoji: "🟢" },
+  { id: 3, key: "yellow", name: "Équipe Jaune", short: "Jaune", hex: 0xf5b700, emoji: "🟡" }
+];
+
 export const DEFAULT_RULES = {
   noMercy: false,
   stackMode: "same", // "none" | "same" (+2/+2 & +4/+4) | "all" (any draw card)
   drawUntilPlayable: false,
   sevenZero: false,
-  unoPenalty: true
+  unoPenalty: true,
+  teamsEnabled: false,
+  teamCount: 2
 };
 
 export function normalizeRules(input = {}) {
@@ -64,13 +73,42 @@ export function normalizeRules(input = {}) {
       stackMode = DEFAULT_RULES.stackMode;
     }
   }
+  const rawTeamCount = Math.floor(Number(src.teamCount));
+  const teamCount = Number.isFinite(rawTeamCount) ? Math.max(2, Math.min(4, rawTeamCount)) : DEFAULT_RULES.teamCount;
   return {
     noMercy: Boolean(src.noMercy),
     stackMode,
     drawUntilPlayable: Boolean(src.drawUntilPlayable),
     sevenZero: Boolean(src.sevenZero),
-    unoPenalty: src.unoPenalty === undefined ? DEFAULT_RULES.unoPenalty : Boolean(src.unoPenalty)
+    unoPenalty: src.unoPenalty === undefined ? DEFAULT_RULES.unoPenalty : Boolean(src.unoPenalty),
+    teamsEnabled: Boolean(src.teamsEnabled),
+    teamCount
   };
+}
+
+export function interleavePlayersByTeam(players) {
+  const buckets = new Map();
+  for (const p of players) {
+    const tid = p.teamId ?? 0;
+    if (!buckets.has(tid)) buckets.set(tid, []);
+    buckets.get(tid).push(p);
+  }
+  const orderedTeams = [...buckets.keys()].sort((a, b) => a - b);
+  const result = [];
+  let added = true;
+  let round = 0;
+  while (added) {
+    added = false;
+    for (const tid of orderedTeams) {
+      const list = buckets.get(tid);
+      if (round < list.length) {
+        result.push(list[round]);
+        added = true;
+      }
+    }
+    round++;
+  }
+  return result;
 }
 
 export function cardLabelFr(card) {
@@ -193,10 +231,12 @@ export function getCurrentPlayer(state) {
   return state.players[state.turnIndex] || null;
 }
 
-function calculateRoundPoints(state, winnerId) {
+function calculateRoundPoints(state, winner) {
+  const isTeam = Boolean(state.rules.teamsEnabled && winner.teamId !== null);
   let total = 0;
   for (const p of state.players) {
-    if (p.id === winnerId || p.eliminated) continue;
+    if (p.eliminated) continue;
+    if (isTeam ? p.teamId === winner.teamId : p.id === winner.id) continue;
     for (const c of p.hand) {
       total += CARD_POINTS[c.value] || 0;
     }
@@ -205,19 +245,36 @@ function calculateRoundPoints(state, winnerId) {
 }
 
 function finishRound(state, winner, msg, card = null, color = state.activeColor) {
-  const pts = calculateRoundPoints(state, winner.id);
-  winner.score += pts;
+  const pts = calculateRoundPoints(state, winner);
+  const isTeam = Boolean(state.rules.teamsEnabled && winner.teamId !== null);
+  let fullMsg = msg;
+
+  if (isTeam) {
+    const tid = winner.teamId;
+    state.winnerTeamId = tid;
+    state.teamScores[tid] = (state.teamScores[tid] || 0) + pts;
+    for (const p of state.players) {
+      if (p.teamId === tid) p.score += pts;
+    }
+    const teamName = TEAMS[tid]?.name || `Équipe ${tid + 1}`;
+    fullMsg = msg || `🏆 ${teamName} remporte la manche grâce à ${winner.name} (+${pts} pts) !`;
+  } else {
+    state.winnerTeamId = null;
+    winner.score += pts;
+    fullMsg = msg || `${winner.name} remporte la manche (+${pts} pts) !`;
+  }
+
   state.status = "finished";
   state.winnerId = winner.id;
   state.roundPoints = pts;
   state.pendingDraw = 0;
   state.pendingDrawType = null;
   state.unoVulnerableId = null;
-  const fullMsg = msg || `${winner.name} remporte la manche (+${pts} pts) !`;
   pushLog(state, fullMsg, "win");
   state.lastAction = {
     type: "win",
     playerId: winner.id,
+    winnerTeamId: state.winnerTeamId,
     card,
     color,
     points: pts,
@@ -235,7 +292,6 @@ function checkMercyEliminations(state) {
       p.eliminated = true;
       p.calledUno = false;
       if (state.unoVulnerableId === p.id) state.unoVulnerableId = null;
-      // Recycle eliminated player's hand to the bottom of the deck
       if (p.hand.length > 0) {
         state.deck.unshift(...p.hand);
         state.deck = shuffle(state.deck);
@@ -249,7 +305,15 @@ function checkMercyEliminations(state) {
   }
 
   const survivors = activePlayers(state);
-  if (survivors.length === 1) {
+  if (state.rules.teamsEnabled) {
+    const survivingTeams = [...new Set(survivors.map((p) => p.teamId))];
+    if (survivingTeams.length === 1 && survivors.length > 0) {
+      const winner = survivors[0];
+      const teamName = TEAMS[winner.teamId]?.name || `Équipe ${winner.teamId + 1}`;
+      finishRound(state, winner, `🏆 ${teamName} survit et remporte la manche No Mercy !`);
+      return true;
+    }
+  } else if (survivors.length === 1) {
     const winner = survivors[0];
     finishRound(state, winner, `🏆 ${winner.name} survit et remporte la manche No Mercy !`);
     return true;
@@ -306,7 +370,7 @@ export function getPlayableCards(state, playerId) {
   return player.hand.filter((c) => isCardPlayable(state, playerId, c));
 }
 
-export function createUnoGame({ players, stackDraw, rules, roundNumber = 1 }) {
+export function createUnoGame({ players, stackDraw, rules, teamScores = {}, roundNumber = 1 }) {
   if (!Array.isArray(players) || players.length < 2) {
     throw new Error("Il faut au moins 2 joueurs pour lancer une partie.");
   }
@@ -315,21 +379,36 @@ export function createUnoGame({ players, stackDraw, rules, roundNumber = 1 }) {
   const cardsPerDeck = normalizedRules.noMercy ? 160 : 108;
   const deckCopies = Math.max(1, Math.ceil((players.length * 7 + 40) / cardsPerDeck));
   const deck = shuffle(createDeck({ noMercy: normalizedRules.noMercy, deckCopies }));
-  const gamePlayers = players.map((p) => ({
+  let gamePlayers = players.map((p, idx) => ({
     id: p.id,
     name: p.name,
     isBot: Boolean(p.isBot),
+    teamId: normalizedRules.teamsEnabled
+      ? (typeof p.teamId === "number" && p.teamId >= 0 && p.teamId < normalizedRules.teamCount ? p.teamId : idx % normalizedRules.teamCount)
+      : null,
     hand: [],
     calledUno: false,
     eliminated: false,
     score: Number(p.score) || 0
   }));
 
+  if (normalizedRules.teamsEnabled) {
+    gamePlayers = interleavePlayersByTeam(gamePlayers);
+  }
+
+  const initTeamScores = {};
+  if (normalizedRules.teamsEnabled) {
+    for (let t = 0; t < normalizedRules.teamCount; t++) {
+      initTeamScores[t] = Number(teamScores?.[t]) || 0;
+    }
+  }
+
   const state = {
     roundNumber,
     rules: normalizedRules,
     stackDraw: normalizedRules.stackMode !== "none",
     players: gamePlayers,
+    teamScores: initTeamScores,
     deck,
     discard: [],
     turnIndex: Math.floor(Math.random() * gamePlayers.length),
@@ -341,6 +420,7 @@ export function createUnoGame({ players, stackDraw, rules, roundNumber = 1 }) {
     unoVulnerableId: null,
     status: "playing",
     winnerId: null,
+    winnerTeamId: null,
     roundPoints: 0,
     lastAction: null,
     log: [],
@@ -722,6 +802,9 @@ export function catchUno(state, catcherId, targetId = null) {
   if (!catcher || catcher.eliminated || !tid || tid === catcherId) return { ok: false };
   const target = state.players.find((p) => p.id === tid);
   if (!target || target.eliminated || target.hand.length !== 1 || target.calledUno) return { ok: false };
+  if (state.rules.teamsEnabled && catcher.teamId !== null && catcher.teamId === target.teamId) {
+    return { ok: false, error: "Impossible de pénaliser un coéquipier !" };
+  }
 
   for (let i = 0; i < 2; i++) {
     const c = drawOneRaw(state);
@@ -751,6 +834,8 @@ export function serializeForPlayer(state, viewerId) {
     stackDraw: state.rules.stackMode !== "none",
     status: state.status,
     winnerId: state.winnerId,
+    winnerTeamId: state.winnerTeamId ?? null,
+    teamScores: state.teamScores ? { ...state.teamScores } : {},
     roundPoints: state.roundPoints,
     turnIndex: state.turnIndex,
     currentPlayerId: current?.id || null,
@@ -770,6 +855,7 @@ export function serializeForPlayer(state, viewerId) {
       id: p.id,
       name: p.name,
       isBot: p.isBot,
+      teamId: p.teamId ?? null,
       eliminated: Boolean(p.eliminated),
       cardCount: p.hand.length,
       calledUno: p.calledUno,
@@ -821,6 +907,7 @@ export function chooseAIMove(state, botId) {
 
   const nextPlayer = state.players[nextIndex(state, state.turnIndex, 1)];
   const nextIsLow = nextPlayer && nextPlayer.hand.length <= 2;
+  const nextIsTeammate = Boolean(state.rules.teamsEnabled && nextPlayer && nextPlayer.teamId === bot.teamId);
 
   const scored = playable.map((card) => {
     let score = 0;
@@ -830,13 +917,18 @@ export function chooseAIMove(state, botId) {
     }
     if (card.value === "skipAll") score += 62;
     if (DRAW_POWER[card.value]) {
-      score += nextIsLow || state.pendingDraw > 0 ? 95 : 46 + DRAW_POWER[card.value] * 3;
+      if (state.pendingDraw > 0) score += 95;
+      else if (nextIsTeammate) score -= 45;
+      else score += nextIsLow ? 95 : 46 + DRAW_POWER[card.value] * 3;
     }
-    if (card.value === "skip" || card.value === "reverse") score += nextIsLow ? 75 : 35;
+    if (card.value === "skip") {
+      score += nextIsTeammate ? -35 : nextIsLow ? 75 : 35;
+    }
+    if (card.value === "reverse") score += nextIsLow ? 75 : 35;
     if (card.color === state.activeColor && card.color !== "wild") score += 25;
     if (/^[0-9]$/.test(card.value)) score += Number(card.value) + 18;
     if (card.value === "wild") score += playable.length === 1 ? 50 : 8;
-    if (card.value === "wild6" || card.value === "wild10") score += state.pendingDraw > 0 ? 98 : 22;
+    if (card.value === "wild6" || card.value === "wild10") score += state.pendingDraw > 0 ? 98 : nextIsTeammate ? -30 : 22;
     score += Math.random() * 6;
     return { card, score };
   });
@@ -846,9 +938,11 @@ export function chooseAIMove(state, botId) {
   const chosenColor = chosen.color === "wild" ? pickBestColor(bot.hand.filter((c) => c.id !== chosen.id)) : null;
   let swapTargetId = null;
   if (state.rules.sevenZero && chosen.value === "7") {
-    const opps = state.players.filter((p) => p.id !== bot.id && !p.eliminated);
-    if (opps.length > 0) {
-      swapTargetId = [...opps].sort((a, b) => a.hand.length - b.hand.length)[0].id;
+    const alive = state.players.filter((p) => p.id !== bot.id && !p.eliminated);
+    const enemyOpps = state.rules.teamsEnabled ? alive.filter((p) => p.teamId !== bot.teamId) : alive;
+    const pool = enemyOpps.length > 0 ? enemyOpps : alive;
+    if (pool.length > 0) {
+      swapTargetId = [...pool].sort((a, b) => a.hand.length - b.hand.length)[0].id;
     }
   }
   const shouldCallUno = Boolean(state.rules.unoPenalty) && bot.hand.length === 2 && Math.random() < 0.85;

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
   <script>
     try {
       if (localStorage.getItem("ulg_theme") === "dark") {
@@ -72,6 +72,7 @@
       </div>
 
       <div class="topbar-group glass-pill">
+        <span class="team-chip hidden" id="hud-team-badge">🔵 Bleue</span>
         <span class="nomercy-pill hidden" id="hud-nomercy-badge">🔥 NO MERCY</span>
         <span class="round-badge" id="hud-round-badge">Manche 1</span>
         <button type="button" class="icon-btn" id="btn-sound-toggle" title="Son" aria-label="Son">🔊</button>
@@ -251,6 +252,18 @@
                 <input type="checkbox" id="chk-uno-penalty" checked />
                 <span>Contre-UNO (+2 si oubli)</span>
               </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="chk-teams" />
+                <span>🤝 <strong>Mode Équipes</strong></span>
+              </label>
+            </div>
+            <div class="field-row hidden" id="field-team-count">
+              <label>Nombre d'équipes</label>
+              <div class="pill-choice-row" id="team-count-choices">
+                <button type="button" class="choice-pill active" data-teams="2">2 équipes</button>
+                <button type="button" class="choice-pill" data-teams="3">3 équipes</button>
+                <button type="button" class="choice-pill" data-teams="4">4 équipes</button>
+              </div>
             </div>
           </div>
         </div>
@@ -311,6 +324,15 @@
               <input type="checkbox" id="chk-waiting-uno-penalty" checked />
               <span>Contre-UNO (+2)</span>
             </label>
+            <label class="toggle-row compact">
+              <input type="checkbox" id="chk-waiting-teams" />
+              <span>🤝 <strong>Mode Équipes</strong></span>
+            </label>
+          </div>
+          <div class="pill-choice-row hidden" id="waiting-team-count-choices">
+            <button type="button" class="choice-pill active" data-teams="2">2 éq.</button>
+            <button type="button" class="choice-pill" data-teams="3">3 éq.</button>
+            <button type="button" class="choice-pill" data-teams="4">4 éq.</button>
           </div>
         </div>
 
@@ -368,6 +390,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6"></script>
+  <script type="module" src="./js/main.js?v=7"></script>
 </body>
 </html>
