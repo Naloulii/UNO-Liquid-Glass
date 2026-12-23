@@ -10,6 +10,7 @@ import {
   createUnoGame,
   getCurrentPlayer,
   playCard,
+  resolveRoulette,
   drawFromDeck,
   passAfterDraw,
   callUno,
@@ -164,7 +165,16 @@ function scheduleBotIfNeeded(room) {
     const move = chooseAIMove(room.game, cur.id);
     if (!move) return;
 
-    if (move.type === "play") {
+    if (move.type === "roulette") {
+      const res = resolveRoulette(room.game, cur.id, move.chosenColor);
+      if (res.ok) {
+        emitSoundEvent(room, res.event);
+        if (room.game.status === "finished") {
+          room.phase = "finished";
+          syncScoresFromGame(room);
+        }
+      }
+    } else if (move.type === "play") {
       if (move.callUno) {
         callUno(room.game, cur.id);
         emitSoundEvent(room, "uno");
@@ -461,6 +471,26 @@ io.on("connection", (socket) => {
     const res = playCard(room.game, me.id, payload.cardId, payload.chosenColor, payload.swapTargetId);
     if (!res.ok) return ack?.(res);
 
+    emitSoundEvent(room, res.event);
+    if (room.game.status === "finished") {
+      room.phase = "finished";
+      syncScoresFromGame(room);
+      clearBotTimer(room);
+    }
+    room.updatedAt = Date.now();
+    broadcastRoom(room);
+    scheduleBotIfNeeded(room);
+    ack?.(res);
+  });
+
+  socket.on("resolve_roulette", (payload = {}, ack) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || !room.game) return ack?.({ ok: false });
+    const me = findMemberBySocket(room, socket.id);
+    if (!me) return ack?.({ ok: false });
+
+    const res = resolveRoulette(room.game, me.id, payload.chosenColor);
+    if (!res.ok) return ack?.(res);
     emitSoundEvent(room, res.event);
     if (room.game.status === "finished") {
       room.phase = "finished";

@@ -45,7 +45,10 @@ const scene3d = createUnoScene3D($("scene-3d-container"), {
 });
 let soloCount = 4;
 let selectedStackMode = "same";
+let selectedMercyLimit = 25;
 let selectedTeamCount = 2;
+let wasMyTurn = false;
+let knownCardIds = new Set();
 let myPlayerId = null;
 let myRole = "player";
 let roomCode = null;
@@ -60,9 +63,11 @@ let shownRoundOverFor = null;
 function readLobbyRules() {
   return {
     noMercy: Boolean($("chk-no-mercy").checked),
+    mercyLimit: selectedMercyLimit,
     stackMode: selectedStackMode,
     drawUntilPlayable: Boolean($("chk-draw-until").checked),
     sevenZero: Boolean($("chk-seven-zero").checked),
+    jumpIn: Boolean($("chk-jump-in").checked),
     unoPenalty: Boolean($("chk-uno-penalty").checked),
     teamsEnabled: Boolean($("chk-teams").checked),
     teamCount: selectedTeamCount
@@ -127,12 +132,18 @@ function showCallout(text) {
   const el = $("fx-callout");
   el.textContent = text;
   el.classList.remove("hidden");
-  // Retrigger animation cleanly
   el.style.animation = "none";
   void el.offsetWidth;
   el.style.animation = "";
   clearTimeout(fxTimer);
   fxTimer = setTimeout(() => el.classList.add("hidden"), 1080);
+}
+
+function triggerDangerFlash() {
+  const df = $("danger-flash");
+  df.classList.remove("fire");
+  void df.offsetWidth;
+  df.classList.add("fire");
 }
 
 function applySoundIcon() {
@@ -218,6 +229,11 @@ function renderWaitingRoom() {
   $("waiting-code-display").textContent = roomState.code;
   $("chk-waiting-no-mercy").checked = Boolean(rules.noMercy);
   $("chk-waiting-no-mercy").disabled = !isHost;
+  $("waiting-mercy-choices").classList.toggle("hidden", !rules.noMercy);
+  document.querySelectorAll("#waiting-mercy-choices .choice-pill").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.limit) === (rules.mercyLimit || 25));
+    btn.disabled = !isHost;
+  });
   document.querySelectorAll("#waiting-stack-choices .choice-pill").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.stack === rules.stackMode);
     btn.disabled = !isHost;
@@ -226,6 +242,8 @@ function renderWaitingRoom() {
   $("chk-waiting-draw-until").disabled = !isHost;
   $("chk-waiting-seven-zero").checked = Boolean(rules.sevenZero);
   $("chk-waiting-seven-zero").disabled = !isHost;
+  $("chk-waiting-jump-in").checked = Boolean(rules.jumpIn);
+  $("chk-waiting-jump-in").disabled = !isHost;
   $("chk-waiting-uno-penalty").checked = Boolean(rules.unoPenalty);
   $("chk-waiting-uno-penalty").disabled = !isHost;
   $("chk-waiting-teams").checked = Boolean(rules.teamsEnabled);
@@ -418,17 +436,35 @@ function renderGame() {
     $("my-turn-dot").classList.toggle("active", isMyTurn);
     $("my-uno-tag").classList.toggle("hidden", !(me.calledUno && me.cardCount <= 2));
   }
+  // Unmistakable "Your Turn" body class, chime & callout
+  const isRouletteMine = g.status === "playing" && g.pendingRoulette?.targetId === myPlayerId;
+  document.body.classList.toggle("is-my-turn", Boolean(isMyTurn || isRouletteMine));
+  if (isMyTurn && !wasMyTurn && g.status === "playing" && g.log?.length > 1) {
+    audio.playYourTurn();
+    showCallout("À TOI !");
+  }
+  wasMyTurn = Boolean(isMyTurn);
+
+  // Roulette modal
+  $("roulette-modal").classList.toggle("hidden", !isRouletteMine);
+
   const hint = $("my-turn-hint");
   if (g.status !== "playing") {
     hint.textContent = "Manche terminée";
+  } else if (isRouletteMine) {
+    hint.textContent = "◎ Choisissez la couleur Roulette !";
   } else if (isMyTurn) {
     if (g.pendingDraw > 0) {
-      hint.textContent = g.playableIds.length > 0 ? `Cumulez ou piochez +${g.pendingDraw}` : `Piochez +${g.pendingDraw} !`;
+      hint.textContent = g.playableIds.length > 0 ? `🔥 Cumulez ou piochez +${g.pendingDraw}` : `🔥 Piochez +${g.pendingDraw} !`;
     } else if (g.drawnPlayableCardId) {
-      hint.textContent = "Jouez la carte piochée ou passez";
+      hint.textContent = "✨ Jouez la carte piochée ou passez";
+    } else if (!g.playableIds || g.playableIds.length === 0) {
+      hint.textContent = "⚡ Piochez une carte !";
     } else {
-      hint.textContent = "C'est votre tour !";
+      hint.textContent = "✨ C'est TON tour !";
     }
+  } else if (g.jumpInIds?.length > 0) {
+    hint.textContent = "⚡ Interception possible !";
   } else {
     const cur = g.players.find((p) => p.id === g.currentPlayerId);
     hint.textContent = cur ? `Tour de ${cur.name}…` : "";
@@ -437,6 +473,7 @@ function renderGame() {
   // Player Hand (sort nicely by color then value for readability)
   const colorOrder = { red: 0, blue: 1, green: 2, yellow: 3, wild: 4 };
   const playableSet = new Set(g.playableIds || []);
+  const jumpInSet = new Set(g.jumpInIds || []);
   const sortedHand = [...(g.myHand || [])].sort((a, b) => {
     const dc = (colorOrder[a.color] ?? 9) - (colorOrder[b.color] ?? 9);
     if (dc !== 0) return dc;
@@ -447,10 +484,14 @@ function renderGame() {
   handEl.innerHTML = sortedHand
     .map((card) => {
       const playable = isMyTurn && playableSet.has(card.id);
+      const canJump = !isMyTurn && jumpInSet.has(card.id);
       const dimmed = isMyTurn && !playableSet.has(card.id);
-      return renderCardHTML(card, { playable, dimmed });
+      const isNew = !knownCardIds.has(card.id);
+      const extra = `${canJump ? "is-jumpin " : ""}${isNew ? "card-new" : ""}`.trim();
+      return renderCardHTML(card, { playable, dimmed, extraClass: extra });
     })
     .join("");
+  knownCardIds = new Set(sortedHand.map((c) => c.id));
 
   // Sync 3D Steam UNO table
   scene3d.update(g, myPlayerId);
@@ -461,12 +502,14 @@ function renderGame() {
   if (la && fxKey !== lastFxKey) {
     lastFxKey = fxKey;
     if (la.type === "uno") showCallout("UNO !");
-    else if (la.type === "eliminated") showCallout("💀 ÉLIMINÉ !");
+    else if (la.type === "eliminated") { showCallout("💀 ÉLIMINÉ !"); triggerDangerFlash(); }
+    else if (la.type === "jump_in") { showCallout("⚡ INTERCEPTION !"); audio.playJumpIn(); }
+    else if (la.type === "roulette") { showCallout("◎ ROULETTE !"); audio.playRoulette(); triggerDangerFlash(); }
     else if (la.type === "catch_uno") showCallout("CONTRE-UNO !");
-    else if (la.card?.value === "wild10" && la.type === "penalty") showCallout("+10 !");
-    else if (la.card?.value === "wild6" && la.type === "penalty") showCallout("+6 !");
-    else if (la.card?.value === "wildRev4" && la.type === "penalty") showCallout("⇄ +4 !");
-    else if ((la.card?.value === "wild4" || la.card?.value === "draw4") && la.type === "penalty") showCallout(g.pendingDraw > 4 ? `+${g.pendingDraw} !` : "+4 !");
+    else if (la.card?.value === "wild10" && la.type === "penalty") { showCallout("+10 !"); triggerDangerFlash(); }
+    else if (la.card?.value === "wild6" && la.type === "penalty") { showCallout("+6 !"); triggerDangerFlash(); }
+    else if (la.card?.value === "wildRev4" && la.type === "penalty") { showCallout("⇄ +4 !"); triggerDangerFlash(); }
+    else if ((la.card?.value === "wild4" || la.card?.value === "draw4") && la.type === "penalty") { showCallout(g.pendingDraw > 4 ? `+${g.pendingDraw} !` : "+4 !"); triggerDangerFlash(); }
     else if (la.card?.value === "draw2" && la.type === "penalty") showCallout(g.pendingDraw > 2 ? `+${g.pendingDraw} !` : "+2 !");
     else if (la.card?.value === "skipAll" && la.type === "action") showCallout("TOUT PASSER !");
     else if (la.card?.value === "discardAll" && la.type === "action") showCallout("TOUT DÉFAUSSER !");
@@ -488,7 +531,8 @@ function renderGame() {
     el.style.setProperty("--fan-y", `${(Math.abs(t) * Math.abs(t) * 26).toFixed(1)}px`);
     el.addEventListener("click", () => {
       const cardId = el.dataset.cardId;
-      if (!isMyTurn || !playableSet.has(cardId)) return;
+      const canPlayNow = (isMyTurn && playableSet.has(cardId)) || (!isMyTurn && jumpInSet.has(cardId));
+      if (!canPlayNow) return;
       if (el.dataset.color === "wild") {
         audio.playClick();
         pendingWildCardId = cardId;
@@ -672,7 +716,11 @@ function returnToLobby() {
   lastChatCount = 0;
   unreadChat = 0;
   lastFxKey = "";
+  wasMyTurn = false;
+  knownCardIds = new Set();
+  document.body.classList.remove("is-my-turn");
   $("color-modal").classList.add("hidden");
+  $("roulette-modal").classList.add("hidden");
   $("swap-modal").classList.add("hidden");
   $("roundover-modal").classList.add("hidden");
   $("lobby-waiting").classList.add("hidden");
@@ -722,14 +770,26 @@ soloCountInput.addEventListener("input", () => {
 
 // Lobby No Mercy preset toggle
 $("chk-no-mercy").addEventListener("change", (e) => {
-  if (e.target.checked) {
+  const on = e.target.checked;
+  $("field-mercy-limit").classList.toggle("hidden", !on);
+  if (on) {
     selectedStackMode = "all";
     document.querySelectorAll("#stack-mode-choices .choice-pill").forEach((b) => {
       b.classList.toggle("active", b.dataset.stack === "all");
     });
     $("chk-seven-zero").checked = true;
-    showToast("🔥 Mode No Mercy activé (cumul Tout + règle 7-0) !");
+    $("chk-draw-until").checked = true;
+    showToast("🔥 No Mercy activé (Cumul Tout + 7-0 + Pioche continue + Roulette) !");
   }
+});
+
+// Mercy limit pills
+document.querySelectorAll("#mercy-limit-choices .choice-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    audio.playClick();
+    selectedMercyLimit = Number(btn.dataset.limit) || 25;
+    document.querySelectorAll("#mercy-limit-choices .choice-pill").forEach((b) => b.classList.toggle("active", b === btn));
+  });
 });
 
 // Lobby team mode toggle & team count pills
@@ -864,7 +924,17 @@ $("btn-add-bot").addEventListener("click", () => {
 });
 $("chk-waiting-no-mercy").addEventListener("change", (e) => {
   const on = e.target.checked;
-  net.toggleOption(on ? { noMercy: true, stackMode: "all", sevenZero: true } : { noMercy: false });
+  net.toggleOption(on ? { noMercy: true, stackMode: "all", sevenZero: true, drawUntilPlayable: true } : { noMercy: false });
+});
+document.querySelectorAll("#waiting-mercy-choices .choice-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (btn.disabled) return;
+    audio.playClick();
+    net.toggleOption({ mercyLimit: Number(btn.dataset.limit) || 25 });
+  });
+});
+$("chk-waiting-jump-in").addEventListener("change", (e) => {
+  net.toggleOption({ jumpIn: e.target.checked });
 });
 document.querySelectorAll("#waiting-stack-choices .choice-pill").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -955,6 +1025,17 @@ document.querySelectorAll("#color-modal .color-orb-btn").forEach((btn) => {
 $("btn-color-cancel").addEventListener("click", () => {
   pendingWildCardId = null;
   $("color-modal").classList.add("hidden");
+});
+
+// Roulette color modal choice
+document.querySelectorAll("#roulette-modal .color-orb-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const color = btn.dataset.color;
+    $("roulette-modal").classList.add("hidden");
+    net.pickRoulette(color, (res) => {
+      if (!res?.ok && res?.error) showToast(res.error);
+    });
+  });
 });
 
 // Round over actions

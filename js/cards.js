@@ -12,6 +12,7 @@ function cornerText(value) {
   if (value === "wildRev4") return "⇄4";
   if (value === "wild6") return "+6";
   if (value === "wild10") return "+10";
+  if (value === "wildRoulette") return "◎";
   return value;
 }
 
@@ -46,8 +47,8 @@ function centerArtwork(card) {
   if (card.value === "discardAll") {
     return `<div class="uno-nm-badge">ALL</div>`;
   }
-  if (card.value === "wild6" || card.value === "wild10" || card.value === "wildRev4") {
-    const lbl = card.value === "wild6" ? "+6" : card.value === "wild10" ? "+10" : "⇄+4";
+  if (card.value === "wild6" || card.value === "wild10" || card.value === "wildRev4" || card.value === "wildRoulette") {
+    const lbl = card.value === "wild6" ? "+6" : card.value === "wild10" ? "+10" : card.value === "wildRev4" ? "⇄+4" : "◎";
     return `<div class="uno-wild-wheel nm-wheel" aria-hidden="true">
       <span class="q q-red"></span>
       <span class="q q-blue"></span>

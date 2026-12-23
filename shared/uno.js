@@ -41,7 +41,8 @@ export const CARD_POINTS = {
   wild4: 50,
   wildRev4: 50,
   wild6: 60,
-  wild10: 80
+  wild10: 80,
+  wildRoulette: 60
 };
 
 export const BOT_NAMES = ["Nova", "Atlas", "Lumi", "Orion", "Zéphyr", "Sora", "Kael"];
@@ -55,9 +56,11 @@ export const TEAMS = [
 
 export const DEFAULT_RULES = {
   noMercy: false,
+  mercyLimit: 25, // 15 | 20 | 25 | 30
   stackMode: "same", // "none" | "same" (+2/+2 & +4/+4) | "all" (any draw card)
   drawUntilPlayable: false,
   sevenZero: false,
+  jumpIn: false,
   unoPenalty: true,
   teamsEnabled: false,
   teamCount: 2
@@ -75,11 +78,15 @@ export function normalizeRules(input = {}) {
   }
   const rawTeamCount = Math.floor(Number(src.teamCount));
   const teamCount = Number.isFinite(rawTeamCount) ? Math.max(2, Math.min(4, rawTeamCount)) : DEFAULT_RULES.teamCount;
+  const rawMercy = Math.floor(Number(src.mercyLimit));
+  const mercyLimit = Number.isFinite(rawMercy) ? Math.max(10, Math.min(50, rawMercy)) : DEFAULT_RULES.mercyLimit;
   return {
     noMercy: Boolean(src.noMercy),
+    mercyLimit,
     stackMode,
     drawUntilPlayable: Boolean(src.drawUntilPlayable),
     sevenZero: Boolean(src.sevenZero),
+    jumpIn: Boolean(src.jumpIn),
     unoPenalty: src.unoPenalty === undefined ? DEFAULT_RULES.unoPenalty : Boolean(src.unoPenalty),
     teamsEnabled: Boolean(src.teamsEnabled),
     teamCount
@@ -118,6 +125,7 @@ export function cardLabelFr(card) {
   if (card.value === "wildRev4") return "Inverser +4";
   if (card.value === "wild6") return "Joker +6";
   if (card.value === "wild10") return "Joker +10";
+  if (card.value === "wildRoulette") return "Roulette Couleur";
   const col = COLOR_LABELS_FR[card.color] || "";
   if (card.value === "skip") return `Passer ${col}`;
   if (card.value === "skipAll") return `Tout Passer ${col}`;
@@ -164,6 +172,7 @@ export function createDeck({ noMercy = false, deckCopies = 1 } = {}) {
       for (let i = 0; i < 4; i++) {
         push("wild", "wildRev4");
         push("wild", "wild6");
+        push("wild", "wildRoulette");
       }
       for (let i = 0; i < 2; i++) {
         push("wild", "wild10");
@@ -285,10 +294,11 @@ function finishRound(state, winner, msg, card = null, color = state.activeColor)
 
 function checkMercyEliminations(state) {
   if (!state.rules.noMercy || state.status !== "playing") return false;
+  const limit = state.rules.mercyLimit || MERCY_LIMIT;
   let someoneEliminated = false;
 
   for (const p of state.players) {
-    if (!p.eliminated && p.hand.length >= MERCY_LIMIT) {
+    if (!p.eliminated && p.hand.length >= limit) {
       p.eliminated = true;
       p.calledUno = false;
       if (state.unoVulnerableId === p.id) state.unoVulnerableId = null;
@@ -298,7 +308,7 @@ function checkMercyEliminations(state) {
         p.hand = [];
       }
       someoneEliminated = true;
-      const msg = `💀 NO MERCY ! ${p.name} atteint ${MERCY_LIMIT} cartes et est éliminé(e) !`;
+      const msg = `💀 NO MERCY ! ${p.name} atteint ${limit} cartes et est éliminé(e) !`;
       pushLog(state, msg, "elim");
       state.lastAction = { type: "eliminated", playerId: p.id, text: msg };
     }
@@ -325,8 +335,27 @@ function checkMercyEliminations(state) {
   return someoneEliminated;
 }
 
+export function canJumpInCard(state, playerId, card) {
+  if (!state || state.status !== "playing" || !state.rules?.jumpIn || !card) return false;
+  if (state.pendingDraw > 0 || state.pendingRoulette || state.drawnPlayableCardId) return false;
+  const current = getCurrentPlayer(state);
+  if (current && current.id === playerId) return false;
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || player.eliminated) return false;
+  const top = state.discard[state.discard.length - 1];
+  if (!top || top.color === "wild" || card.color === "wild") return false;
+  return card.color === top.color && card.value === top.value;
+}
+
+export function getJumpInCards(state, playerId) {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || player.eliminated) return [];
+  return player.hand.filter((c) => canJumpInCard(state, playerId, c));
+}
+
 export function isCardPlayable(state, playerId, card) {
   if (!state || state.status !== "playing" || !card) return false;
+  if (state.pendingRoulette) return false;
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId || current.eliminated) return false;
 
@@ -416,6 +445,7 @@ export function createUnoGame({ players, stackDraw, rules, teamScores = {}, roun
     activeColor: "red",
     pendingDraw: 0,
     pendingDrawType: null,
+    pendingRoulette: null, // { targetId, casterId }
     drawnPlayableCardId: null,
     unoVulnerableId: null,
     status: "playing",
@@ -434,7 +464,7 @@ export function createUnoGame({ players, stackDraw, rules, teamScores = {}, roun
     }
   }
 
-  const forbiddenOpeners = new Set(["wild4", "wild6", "wild10", "wildRev4", "draw4", "discardAll", "skipAll"]);
+  const forbiddenOpeners = new Set(["wild4", "wild6", "wild10", "wildRev4", "wildRoulette", "draw4", "discardAll", "skipAll"]);
   let first = drawOneRaw(state);
   while (first && forbiddenOpeners.has(first.value)) {
     state.deck.unshift(first);
@@ -489,18 +519,31 @@ export function createUnoGame({ players, stackDraw, rules, teamScores = {}, roun
 
 export function playCard(state, playerId, cardId, chosenColor = null, swapTargetId = null) {
   if (state.status !== "playing") return { ok: false, error: "La manche est terminée." };
-  const current = getCurrentPlayer(state);
-  if (!current || current.id !== playerId || current.eliminated) {
+  if (state.pendingRoulette) return { ok: false, error: "Choisissez d'abord la couleur de la Roulette !" };
+
+  const actorIdx = state.players.findIndex((p) => p.id === playerId);
+  if (actorIdx === -1 || state.players[actorIdx].eliminated) {
+    return { ok: false, error: "Joueur invalide." };
+  }
+  const actor = state.players[actorIdx];
+  const idx = actor.hand.findIndex((c) => c.id === cardId);
+  if (idx === -1) return { ok: false, error: "Carte introuvable dans votre main." };
+  const card = actor.hand[idx];
+
+  const isMyTurn = state.turnIndex === actorIdx;
+  let isJumpIn = false;
+  if (isMyTurn) {
+    if (!isCardPlayable(state, playerId, card)) {
+      return { ok: false, error: "Cette carte ne peut pas être jouée maintenant." };
+    }
+  } else if (canJumpInCard(state, playerId, card)) {
+    isJumpIn = true;
+    state.turnIndex = actorIdx;
+  } else {
     return { ok: false, error: "Ce n'est pas votre tour." };
   }
 
-  const idx = current.hand.findIndex((c) => c.id === cardId);
-  if (idx === -1) return { ok: false, error: "Carte introuvable dans votre main." };
-  const card = current.hand[idx];
-
-  if (!isCardPlayable(state, playerId, card)) {
-    return { ok: false, error: "Cette carte ne peut pas être jouée maintenant." };
-  }
+  const current = actor;
 
   let nextColor = card.color;
   if (card.color === "wild") {
@@ -538,8 +581,10 @@ export function playCard(state, playerId, cardId, chosenColor = null, swapTarget
     return { ok: true, event: "win", card, points: pts };
   }
 
-  let actionText = `${current.name} joue ${cardLabelFr(card)}`;
-  let eventType = "play";
+  let actionText = isJumpIn
+    ? `⚡ INTERCEPTION ! ${current.name} coupe avec ${cardLabelFr(card)}`
+    : `${current.name} joue ${cardLabelFr(card)}`;
+  let eventType = isJumpIn ? "jump_in" : "play";
   const canStack = state.rules.stackMode !== "none";
   const drawPow = DRAW_POWER[card.value] || 0;
 
@@ -560,13 +605,20 @@ export function playCard(state, playerId, cardId, chosenColor = null, swapTarget
   } else if (card.value === "skipAll") {
     eventType = "action";
     actionText += ` (tout le monde passe — rejoue !)`;
-    // Keep turn on current player
   } else if (card.value === "discardAll") {
     eventType = "action";
     actionText += discardedCount > 0
       ? ` (${discardedCount + 1} cartes défaussées !)`
       : ` (aucune autre carte ${COLOR_LABELS_FR[card.color]})`;
     advanceTurn(state, 1);
+  } else if (card.value === "wildRoulette") {
+    const victimIdx = nextIndex(state, state.turnIndex, 1);
+    const victim = state.players[victimIdx];
+    eventType = "roulette";
+    state.pendingRoulette = { targetId: victim.id, casterId: current.id };
+    state.turnIndex = victimIdx;
+    state.drawnPlayableCardId = null;
+    actionText = `🎰 ${current.name} lance la Roulette Couleur sur ${victim.name} !`;
   } else if (drawPow > 0) {
     eventType = "penalty";
     if (card.value === "wildRev4") {
@@ -647,14 +699,54 @@ export function playCard(state, playerId, cardId, chosenColor = null, swapTarget
     playerId: current.id,
     card,
     color: nextColor,
+    discardedCount,
+    jumpIn: isJumpIn,
     text: actionText
   };
 
-  return { ok: true, event: eventType, card, color: nextColor };
+  return { ok: true, event: eventType, card, color: nextColor, jumpIn: isJumpIn };
+}
+
+export function resolveRoulette(state, targetId, chosenColor) {
+  if (state.status !== "playing") return { ok: false, error: "La manche est terminée." };
+  if (!state.pendingRoulette || state.pendingRoulette.targetId !== targetId) {
+    return { ok: false, error: "Aucune roulette en attente." };
+  }
+  const victim = state.players.find((p) => p.id === targetId);
+  if (!victim || victim.eliminated) {
+    state.pendingRoulette = null;
+    return { ok: false };
+  }
+  const color = COLORS.includes(chosenColor) ? chosenColor : COLORS[0];
+  const limit = state.rules.mercyLimit || MERCY_LIMIT;
+
+  state.activeColor = color;
+  state.pendingRoulette = null;
+  state.seq++;
+
+  let drawn = 0;
+  while (drawn < 40) {
+    const c = drawOneRaw(state);
+    if (!c) break;
+    victim.hand.push(c);
+    drawn++;
+    if (state.rules.noMercy && victim.hand.length >= limit) break;
+    if (c.color === color) break;
+  }
+  victim.calledUno = false;
+  if (state.unoVulnerableId === victim.id) state.unoVulnerableId = null;
+
+  const msg = `🎰 ${victim.name} choisit ${COLOR_LABELS_FR[color]} et pioche ${drawn} carte${drawn > 1 ? "s" : ""} !`;
+  pushLog(state, msg, "penalty");
+  state.lastAction = { type: "roulette_draw", playerId: victim.id, color, count: drawn, text: msg };
+  advanceTurn(state, 1);
+  checkMercyEliminations(state);
+  return { ok: true, event: "penalty_draw", color, count: drawn };
 }
 
 export function drawFromDeck(state, playerId) {
   if (state.status !== "playing") return { ok: false, error: "La manche est terminée." };
+  if (state.pendingRoulette) return { ok: false, error: "Choisissez d'abord la couleur de la Roulette !" };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId || current.eliminated) {
     return { ok: false, error: "Ce n'est pas votre tour." };
@@ -697,7 +789,7 @@ export function drawFromDeck(state, playerId) {
       if (!c) break;
       current.hand.push(c);
       drawnCount++;
-      if (state.rules.noMercy && current.hand.length >= MERCY_LIMIT) {
+      if (state.rules.noMercy && current.hand.length >= (state.rules.mercyLimit || MERCY_LIMIT)) {
         break;
       }
       if (isCardPlayable(state, playerId, c)) {
@@ -708,7 +800,7 @@ export function drawFromDeck(state, playerId) {
     current.calledUno = false;
     if (state.unoVulnerableId === current.id) state.unoVulnerableId = null;
 
-    if (state.rules.noMercy && current.hand.length >= MERCY_LIMIT) {
+    if (state.rules.noMercy && current.hand.length >= (state.rules.mercyLimit || MERCY_LIMIT)) {
       checkMercyEliminations(state);
       return { ok: true, event: "eliminated", count: drawnCount, canPlayDrawn: false };
     }
@@ -744,7 +836,7 @@ export function drawFromDeck(state, playerId) {
   current.calledUno = false;
   if (state.unoVulnerableId === current.id) state.unoVulnerableId = null;
 
-  if (state.rules.noMercy && current.hand.length >= MERCY_LIMIT) {
+  if (state.rules.noMercy && current.hand.length >= (state.rules.mercyLimit || MERCY_LIMIT)) {
     checkMercyEliminations(state);
     return { ok: true, event: "eliminated", count: 1, canPlayDrawn: false };
   }
@@ -826,11 +918,15 @@ export function serializeForPlayer(state, viewerId) {
     viewer && !viewer.eliminated && state.status === "playing" && current?.id === viewerId
       ? getPlayableCards(state, viewerId).map((c) => c.id)
       : [];
+  const jumpInIds =
+    viewer && !viewer.eliminated && state.status === "playing" && current?.id !== viewerId
+      ? getJumpInCards(state, viewerId).map((c) => c.id)
+      : [];
 
   return {
     roundNumber: state.roundNumber,
     rules: { ...state.rules },
-    mercyLimit: state.rules.noMercy ? MERCY_LIMIT : null,
+    mercyLimit: state.rules.noMercy ? (state.rules.mercyLimit || MERCY_LIMIT) : null,
     stackDraw: state.rules.stackMode !== "none",
     status: state.status,
     winnerId: state.winnerId,
@@ -843,6 +939,7 @@ export function serializeForPlayer(state, viewerId) {
     activeColor: state.activeColor,
     pendingDraw: state.pendingDraw,
     pendingDrawType: state.pendingDrawType,
+    pendingRoulette: state.pendingRoulette ? { ...state.pendingRoulette } : null,
     deckCount: state.deck.length,
     topDiscard: state.discard.slice(-3),
     drawnPlayableCardId: current?.id === viewerId ? state.drawnPlayableCardId : null,
@@ -850,6 +947,7 @@ export function serializeForPlayer(state, viewerId) {
     lastAction: state.lastAction,
     log: state.log.slice(-30),
     playableIds,
+    jumpInIds,
     myHand: viewer ? viewer.hand : [],
     players: state.players.map((p) => ({
       id: p.id,
@@ -889,6 +987,11 @@ export function chooseAIMove(state, botId) {
   if (!bot || bot.eliminated || state.status !== "playing") return null;
   const current = getCurrentPlayer(state);
   if (!current || current.id !== botId) return null;
+
+  // Resolve Roulette Color if targeted
+  if (state.pendingRoulette?.targetId === botId) {
+    return { type: "roulette", chosenColor: pickBestColor(bot.hand) };
+  }
 
   const playable = getPlayableCards(state, botId);
 

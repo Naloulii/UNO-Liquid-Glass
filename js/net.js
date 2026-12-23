@@ -6,6 +6,7 @@ import {
   createUnoGame,
   getCurrentPlayer,
   playCard,
+  resolveRoulette,
   drawFromDeck,
   passAfterDraw,
   callUno,
@@ -146,7 +147,10 @@ export function createNetClient() {
       const move = chooseAIMove(solo.game, active.id);
       if (!move) return;
 
-      if (move.type === "play") {
+      if (move.type === "roulette") {
+        const res = resolveRoulette(solo.game, active.id, move.chosenColor);
+        if (res.ok) emit("game_event", { event: res.event });
+      } else if (move.type === "play") {
         if (move.callUno) {
           callUno(solo.game, active.id);
           emit("game_event", { event: "uno" });
@@ -242,6 +246,21 @@ export function createNetClient() {
     }
     if (!solo) return cb?.({ ok: false });
     const res = playCard(solo.game, "human", cardId, chosenColor, swapTargetId);
+    if (res.ok) {
+      emit("game_event", { event: res.event });
+      emit("state_update", buildSoloSnapshot());
+      scheduleSoloBot();
+    }
+    cb?.(res);
+  }
+
+  function pickRoulette(chosenColor, cb) {
+    if (mode === "online") {
+      ioSocket?.emit("resolve_roulette", { chosenColor }, (res) => cb?.(res));
+      return;
+    }
+    if (!solo) return cb?.({ ok: false });
+    const res = resolveRoulette(solo.game, "human", chosenColor);
     if (res.ok) {
       emit("game_event", { event: res.event });
       emit("state_update", buildSoloSnapshot());
@@ -366,6 +385,7 @@ export function createNetClient() {
     toggleOption,
     startGame,
     play,
+    pickRoulette,
     draw,
     pass,
     uno,

@@ -116,6 +116,22 @@ export function createAudio() {
     });
   }
 
+  function playYourTurn() {
+    tone({ freq: 587.33, duration: 0.1, type: "sine", gain: 0.085, delay: 0 });
+    tone({ freq: 880, duration: 0.16, type: "sine", gain: 0.075, delay: 0.07 });
+  }
+
+  function playJumpIn() {
+    tone({ freq: 659.25, endFreq: 1318.5, duration: 0.14, type: "triangle", gain: 0.14 });
+    tone({ freq: 1046.5, duration: 0.18, type: "sine", gain: 0.09, delay: 0.06 });
+  }
+
+  function playRoulette() {
+    [440, 523.25, 659.25, 587.33, 784].forEach((f, i) => {
+      tone({ freq: f, duration: 0.09, type: "sine", gain: 0.09, delay: i * 0.055 });
+    });
+  }
+
   function playLose() {
     [392, 349.23, 311.13, 261.63].forEach((f, i) => {
       tone({ freq: f, duration: 0.28, type: "triangle", gain: 0.09, delay: i * 0.09 });
@@ -142,6 +158,9 @@ export function createAudio() {
     playPenalty,
     playUno,
     playWin,
-    playLose
+    playLose,
+    playYourTurn,
+    playJumpIn,
+    playRoulette
   };
 }

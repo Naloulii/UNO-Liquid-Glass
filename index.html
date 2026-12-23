@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
   <script>
     try {
       if (localStorage.getItem("ulg_theme") === "dark") {
@@ -39,6 +39,10 @@
 
   <!-- Dramatic Floating Action Callout (Steam UNO style) -->
   <div id="fx-callout" class="fx-callout hidden" aria-hidden="true">UNO !</div>
+
+  <!-- Luminous Bottom Turn Aura & Red Danger Flash -->
+  <div id="turn-aura" class="turn-aura" aria-hidden="true"></div>
+  <div id="danger-flash" class="danger-flash" aria-hidden="true"></div>
 
   <!-- ===================================================================
        GAME TABLE STAGE
@@ -229,8 +233,17 @@
           <div class="rules-box">
             <label class="toggle-row nomercy-toggle">
               <input type="checkbox" id="chk-no-mercy" />
-              <span>🔥 <strong>UNO No Mercy</strong> (élimination à 25 cartes, +6/+10, Tout Passer…)</span>
+              <span>🔥 <strong>UNO No Mercy</strong> (élimination, +6/+10, Roulette, Tout Passer…)</span>
             </label>
+            <div class="field-row hidden" id="field-mercy-limit">
+              <label>Limite d'élimination (Mercy)</label>
+              <div class="pill-choice-row" id="mercy-limit-choices">
+                <button type="button" class="choice-pill" data-limit="15">15</button>
+                <button type="button" class="choice-pill" data-limit="20">20</button>
+                <button type="button" class="choice-pill active" data-limit="25">25</button>
+                <button type="button" class="choice-pill" data-limit="30">30</button>
+              </div>
+            </div>
             <div class="field-row">
               <label>Cumul +2 / +4</label>
               <div class="pill-choice-row" id="stack-mode-choices">
@@ -247,6 +260,10 @@
               <label class="toggle-row">
                 <input type="checkbox" id="chk-seven-zero" />
                 <span>Règle <strong>7-0</strong> (Échange &amp; Rotation)</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="chk-jump-in" />
+                <span>⚡ <strong>Interception (Jump-In)</strong> — couper hors tour</span>
               </label>
               <label class="toggle-row">
                 <input type="checkbox" id="chk-uno-penalty" checked />
@@ -306,6 +323,12 @@
             <input type="checkbox" id="chk-waiting-no-mercy" />
             <span>🔥 <strong>UNO No Mercy</strong></span>
           </label>
+          <div class="pill-choice-row hidden" id="waiting-mercy-choices">
+            <button type="button" class="choice-pill" data-limit="15">15</button>
+            <button type="button" class="choice-pill" data-limit="20">20</button>
+            <button type="button" class="choice-pill active" data-limit="25">25</button>
+            <button type="button" class="choice-pill" data-limit="30">30</button>
+          </div>
           <div class="pill-choice-row" id="waiting-stack-choices">
             <button type="button" class="choice-pill" data-stack="none">Aucun</button>
             <button type="button" class="choice-pill active" data-stack="same">+2/+2 &amp; +4/+4</button>
@@ -319,6 +342,10 @@
             <label class="toggle-row compact">
               <input type="checkbox" id="chk-waiting-seven-zero" />
               <span>Règle <strong>7-0</strong></span>
+            </label>
+            <label class="toggle-row compact">
+              <input type="checkbox" id="chk-waiting-jump-in" />
+              <span>⚡ <strong>Interception</strong></span>
             </label>
             <label class="toggle-row compact">
               <input type="checkbox" id="chk-waiting-uno-penalty" checked />
@@ -363,6 +390,22 @@
   </div>
 
   <!-- ===================================================================
+       NO MERCY COLOR ROULETTE MODAL
+       =================================================================== -->
+  <div id="roulette-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Roulette Couleur">
+    <div class="modal-card glass-surface">
+      <h3>◎ Roulette Couleur !</h3>
+      <p>Choisissez une couleur — vous piocherez jusqu'à la trouver !</p>
+      <div class="color-picker-grid">
+        <button type="button" class="color-orb-btn red" data-color="red"><span>Rouge</span></button>
+        <button type="button" class="color-orb-btn blue" data-color="blue"><span>Bleu</span></button>
+        <button type="button" class="color-orb-btn green" data-color="green"><span>Vert</span></button>
+        <button type="button" class="color-orb-btn yellow" data-color="yellow"><span>Jaune</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
        7-0 SWAP HAND TARGET MODAL
        =================================================================== -->
   <div id="swap-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Échanger sa main">
@@ -390,6 +433,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=7"></script>
+  <script type="module" src="./js/main.js?v=8"></script>
 </body>
 </html>

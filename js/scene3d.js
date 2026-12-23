@@ -62,6 +62,7 @@ function cornerSymbol(value) {
   if (value === "wildRev4") return "⇄4";
   if (value === "wild6") return "+6";
   if (value === "wild10") return "+10";
+  if (value === "wildRoulette") return "◎";
   return String(value);
 }
 
@@ -325,7 +326,7 @@ function getCardTexture(card) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("ALL", 0, 2);
-  } else if (card.value === "wild6" || card.value === "wild10" || card.value === "wildRev4") {
+  } else if (card.value === "wild6" || card.value === "wild10" || card.value === "wildRev4" || card.value === "wildRoulette") {
     const r = 64;
     const quads = [
       ["#ff3b5c", Math.PI, Math.PI * 1.5],
@@ -347,8 +348,8 @@ function getCardTexture(card) {
     ctx.strokeStyle = "#ffffff";
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    const lbl = card.value === "wild6" ? "+6" : card.value === "wild10" ? "+10" : "⇄+4";
-    ctx.font = card.value === "wild10" ? "900 50px Inter, -apple-system, sans-serif" : card.value === "wildRev4" ? "900 40px Inter, -apple-system, sans-serif" : "900 60px Inter, -apple-system, sans-serif";
+    const lbl = card.value === "wild6" ? "+6" : card.value === "wild10" ? "+10" : card.value === "wildRev4" ? "⇄+4" : "◎";
+    ctx.font = card.value === "wild10" ? "900 50px Inter, -apple-system, sans-serif" : card.value === "wildRev4" ? "900 40px Inter, -apple-system, sans-serif" : card.value === "wildRoulette" ? "900 66px Inter, -apple-system, sans-serif" : "900 60px Inter, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.shadowColor = "rgba(0,0,0,0.75)";
@@ -622,14 +623,48 @@ export function createUnoScene3D(container, callbacks = {}) {
 
   const CHEV_COUNT = 10;
   const chevRadius = 2.98;
+  const chevronPivots = [];
+  let chevFlip = 0; // 0 = clockwise, Math.PI = counter-clockwise
+  let targetChevFlip = 0;
+  let chevSpeedBoost = 0;
+  let isMyTurn3D = false;
+  let mustDraw3D = false;
+
   for (let i = 0; i < CHEV_COUNT; i++) {
     const a = (i / CHEV_COUNT) * Math.PI * 2;
+    const pivot = new THREE.Group();
+    pivot.position.set(Math.cos(a) * chevRadius, 0, Math.sin(a) * chevRadius);
+    pivot.rotation.y = Math.PI - a; // Points clockwise tangent when viewed from above
     const m = new THREE.Mesh(chevGeo, chevMat);
     m.rotation.x = -Math.PI / 2;
-    m.rotation.z = -a;
-    m.position.set(Math.cos(a) * chevRadius, 0, Math.sin(a) * chevRadius);
-    chevGroup.add(m);
+    pivot.add(m);
+    chevGroup.add(pivot);
+    chevronPivots.push({ pivot, angle: a });
   }
+
+  // Luminous Player Turn Arc on the near edge of the 3D table
+  const turnArcMat = new THREE.MeshBasicMaterial({
+    color: COLOR_HEX.blue,
+    transparent: true,
+    opacity: 0.08,
+    side: THREE.DoubleSide
+  });
+  const turnArc = new THREE.Mesh(new THREE.RingGeometry(4.0, 4.32, 48, 1, Math.PI * 0.24, Math.PI * 0.52), turnArcMat);
+  turnArc.rotation.x = -Math.PI / 2;
+  turnArc.position.set(0, TABLE_TOP_Y + 0.025, 0.25);
+  scene.add(turnArc);
+
+  // Draw Prompt Ring around deck when player has 0 playable cards on their turn
+  const drawPromptMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide
+  });
+  const drawPromptRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.12, 48), drawPromptMat);
+  drawPromptRing.rotation.x = -Math.PI / 2;
+  drawPromptRing.position.set(DECK_POS.x, TABLE_TOP_Y + 0.026, DECK_POS.z);
+  scene.add(drawPromptRing);
 
   // Penalty pulsing halo around Draw Deck
   const penaltyRingMat = new THREE.MeshBasicMaterial({
@@ -815,66 +850,106 @@ export function createUnoScene3D(container, callbacks = {}) {
   scene.add(fxGroup);
   let flyingCards = [];
   let shockwaves = [];
+  let sparks = [];
+  let shakeAmount = 0;
+  let discardBounce = 0;
+  const sparkGeo = new THREE.OctahedronGeometry(0.085, 0);
 
-  function triggerBurst(colorHex = COLOR_HEX.blue) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide
-    });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.48, 48), mat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(DISCARD_POS.x, TABLE_TOP_Y + 0.08, DISCARD_POS.z);
-    fxGroup.add(ring);
-    shockwaves.push({ mesh: ring, mat, start: performance.now(), dur: 520 });
+  function triggerShake(strength = 0.16) {
+    shakeAmount = Math.max(shakeAmount, strength);
   }
 
-  function animateCardPlay(fromPlayerId, card, viewerId) {
+  function spawnSparks(pos, colorHex = COLOR_HEX.blue, count = 16) {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 1
+      });
+      const m = new THREE.Mesh(sparkGeo, mat);
+      m.position.copy(pos);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.6 + Math.random() * 2.8;
+      const vel = new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 2.6, Math.sin(ang) * spd);
+      fxGroup.add(m);
+      sparks.push({ mesh: m, mat, vel, start: performance.now(), dur: 520 + Math.random() * 280 });
+    }
+  }
+
+  function triggerBurst(colorHex = COLOR_HEX.blue, doubleRing = false) {
+    const addRing = (delay = 0) => {
+      setTimeout(() => {
+        const mat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide
+        });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.48, 48), mat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(DISCARD_POS.x, TABLE_TOP_Y + 0.08, DISCARD_POS.z);
+        fxGroup.add(ring);
+        shockwaves.push({ mesh: ring, mat, start: performance.now(), dur: 560 });
+      }, delay);
+    };
+    addRing(0);
+    if (doubleRing) addRing(120);
+  }
+
+  function animateCardPlay(fromPlayerId, card, viewerId, delay = 0) {
     if (!card) return;
-    const isMe = fromPlayerId === viewerId;
-    const startPos = isMe
-      ? new THREE.Vector3(0, 1.35, 5.1)
-      : opponentSeatMap.get(fromPlayerId)?.pos.clone() || new THREE.Vector3(0, 1.4, -4.5);
-    const endPos = new THREE.Vector3(DISCARD_POS.x, TABLE_TOP_Y + 0.28, DISCARD_POS.z);
+    setTimeout(() => {
+      const isMe = fromPlayerId === viewerId;
+      const startPos = isMe
+        ? new THREE.Vector3(0, 1.35, 5.1)
+        : opponentSeatMap.get(fromPlayerId)?.pos.clone() || new THREE.Vector3(0, 1.4, -4.5);
+      const endPos = new THREE.Vector3(DISCARD_POS.x, TABLE_TOP_Y + 0.28, DISCARD_POS.z);
 
-    const mesh = createCardMesh(card, true);
-    mesh.position.copy(startPos);
-    fxGroup.add(mesh);
-    flyingCards.push({
-      mesh,
-      from: startPos,
-      to: endPos,
-      start: performance.now(),
-      dur: 390,
-      arc: 1.55,
-      spinY: (Math.random() - 0.5) * 0.6,
-      flipFromX: isMe ? 0.55 : Math.PI * 0.75,
-      burstColor: COLOR_HEX[card.color] || COLOR_HEX.blue
-    });
+      const mesh = createCardMesh(card, true);
+      mesh.position.copy(startPos);
+      fxGroup.add(mesh);
+      flyingCards.push({
+        mesh,
+        from: startPos,
+        to: endPos,
+        start: performance.now(),
+        dur: 370,
+        arc: 1.65,
+        spinY: (Math.random() - 0.5) * 0.85,
+        flipFromX: isMe ? 0.55 : Math.PI * 0.78,
+        burstColor: COLOR_HEX[card.color] || COLOR_HEX.blue,
+        isPlay: true
+      });
+    }, delay);
   }
 
-  function animateCardDraw(toPlayerId, viewerId) {
-    const isMe = toPlayerId === viewerId;
-    const startPos = new THREE.Vector3(DECK_POS.x, TABLE_TOP_Y + deckTopY, DECK_POS.z);
-    const endPos = isMe
-      ? new THREE.Vector3(0, 1.15, 5.0)
-      : opponentSeatMap.get(toPlayerId)?.pos.clone() || new THREE.Vector3(0, 1.3, -4.5);
+  function animateCardDraw(toPlayerId, viewerId, count = 1) {
+    const burst = Math.max(1, Math.min(6, count));
+    for (let i = 0; i < burst; i++) {
+      setTimeout(() => {
+        const isMe = toPlayerId === viewerId;
+        const startPos = new THREE.Vector3(DECK_POS.x, TABLE_TOP_Y + deckTopY, DECK_POS.z);
+        const endPos = isMe
+          ? new THREE.Vector3((i - (burst - 1) / 2) * 0.2, 1.15, 5.0)
+          : opponentSeatMap.get(toPlayerId)?.pos.clone() || new THREE.Vector3(0, 1.3, -4.5);
 
-    const mesh = createCardMesh(null, false);
-    mesh.position.copy(startPos);
-    fxGroup.add(mesh);
-    flyingCards.push({
-      mesh,
-      from: startPos,
-      to: endPos,
-      start: performance.now(),
-      dur: 340,
-      arc: 1.15,
-      spinY: 0.25,
-      flipFromX: 0,
-      burstColor: null
-    });
+        const mesh = createCardMesh(null, false);
+        mesh.position.copy(startPos);
+        fxGroup.add(mesh);
+        flyingCards.push({
+          mesh,
+          from: startPos,
+          to: endPos,
+          start: performance.now(),
+          dur: 320,
+          arc: 1.15 + i * 0.08,
+          spinY: (i % 2 === 0 ? 1 : -1) * 0.28,
+          flipFromX: 0,
+          burstColor: null,
+          isPlay: false
+        });
+      }, i * 75);
+    }
   }
 
   // ============================================================
@@ -1000,18 +1075,47 @@ export function createUnoScene3D(container, callbacks = {}) {
     accentLight.color.copy(currentAccent);
     glowRingMat.color.copy(currentAccent);
     chevMat.color.copy(currentAccent);
+    turnArcMat.color.copy(currentAccent);
 
-    // Orbit direction chevrons
-    chevGroup.rotation.y += direction * dt * 0.42;
+    // Properly oriented 3D direction chevrons (flip 180° + speed boost on reverse!)
+    chevFlip += (targetChevFlip - chevFlip) * Math.min(1, dt * 8);
+    for (const { pivot, angle } of chevronPivots) {
+      pivot.rotation.y = Math.PI - angle + chevFlip;
+    }
+    const baseSpeed = 0.48 + chevSpeedBoost;
+    chevSpeedBoost *= Math.max(0, 1 - dt * 2.2);
+    chevGroup.rotation.y -= direction * dt * baseSpeed;
+
+    // Player Turn Arc glow on near edge of table
+    const targetArcOpacity = isMyTurn3D ? 0.56 + 0.28 * Math.sin(now * 0.0065) : 0.05;
+    turnArcMat.opacity += (targetArcOpacity - turnArcMat.opacity) * 0.14;
+
+    // Draw Prompt Ring when player has no playable cards on their turn
+    if (mustDraw3D && !pendingDrawActive) {
+      drawPromptMat.opacity = 0.45 + 0.4 * Math.sin(now * 0.008);
+      const s = 1 + 0.07 * Math.sin(now * 0.008);
+      drawPromptRing.scale.set(s, s, 1);
+    } else {
+      drawPromptMat.opacity *= 0.82;
+    }
+
+    // Discard pile landing bounce
+    if (discardBounce > 0.005) {
+      discardBounce *= Math.max(0, 1 - dt * 11);
+      const bs = 1 + discardBounce * 0.16;
+      discardGroup.scale.set(bs, 1, bs);
+    } else {
+      discardGroup.scale.set(1, 1, 1);
+    }
 
     // Hover lift on interactive 3D draw deck
-    const desiredTopY = deckTopY + (deckHovered && deckInteractive ? 0.22 : 0);
+    const desiredTopY = deckTopY + (deckHovered && deckInteractive ? 0.24 : 0);
     deckTopCard.position.y += (desiredTopY - deckTopCard.position.y) * 0.18;
 
     // Pulsing penalty ring
     if (pendingDrawActive) {
-      penaltyRingMat.opacity = 0.48 + 0.36 * Math.sin(now * 0.008);
-      const s = 1 + 0.06 * Math.sin(now * 0.008);
+      penaltyRingMat.opacity = 0.52 + 0.36 * Math.sin(now * 0.009);
+      const s = 1 + 0.08 * Math.sin(now * 0.009);
       penaltyRing.scale.set(s, s, 1);
     } else {
       penaltyRingMat.opacity *= 0.85;
@@ -1019,7 +1123,7 @@ export function createUnoScene3D(container, callbacks = {}) {
 
     // Pulse active opponent spotlight pads
     for (const mat of opponentSpotlights.values()) {
-      mat.opacity = 0.36 + 0.24 * Math.sin(now * 0.005);
+      mat.opacity = 0.38 + 0.26 * Math.sin(now * 0.006);
     }
 
     // Flying cards
@@ -1036,10 +1140,34 @@ export function createUnoScene3D(container, callbacks = {}) {
           keep.push(f);
         } else {
           fxGroup.remove(f.mesh);
-          if (f.burstColor) triggerBurst(f.burstColor);
+          if (f.isPlay) discardBounce = 0.85;
+          if (f.burstColor) {
+            triggerBurst(f.burstColor);
+            spawnSparks(new THREE.Vector3(DISCARD_POS.x, TABLE_TOP_Y + 0.25, DISCARD_POS.z), f.burstColor, 8);
+          }
         }
       }
       flyingCards = keep;
+    }
+
+    // Crystal sparks
+    if (sparks.length > 0) {
+      const keep = [];
+      for (const sp of sparks) {
+        const t = Math.min(1, (now - sp.start) / sp.dur);
+        sp.vel.y -= 6.5 * dt;
+        sp.mesh.position.addScaledVector(sp.vel, dt);
+        sp.mesh.rotation.x += dt * 7;
+        sp.mesh.rotation.y += dt * 5;
+        sp.mat.opacity = 1 - t;
+        sp.mesh.scale.setScalar(1 - t * 0.5);
+        if (t < 1) keep.push(sp);
+        else {
+          fxGroup.remove(sp.mesh);
+          sp.mat.dispose();
+        }
+      }
+      sparks = keep;
     }
 
     // Shockwaves
@@ -1047,7 +1175,7 @@ export function createUnoScene3D(container, callbacks = {}) {
       const keep = [];
       for (const sw of shockwaves) {
         const t = Math.min(1, (now - sw.start) / sw.dur);
-        const s = 1 + t * 3.8;
+        const s = 1 + t * 4.2;
         sw.mesh.scale.set(s, s, 1);
         sw.mat.opacity = (1 - t) * 0.85;
         if (t < 1) keep.push(sw);
@@ -1061,7 +1189,21 @@ export function createUnoScene3D(container, callbacks = {}) {
     }
 
     controls.update();
-    renderer.render(scene, camera);
+
+    // Subtle camera micro-shake on heavy impacts
+    if (shakeAmount > 0.004) {
+      const sx = (Math.random() - 0.5) * shakeAmount;
+      const sy = (Math.random() - 0.5) * shakeAmount * 0.6;
+      camera.position.x += sx;
+      camera.position.y += sy;
+      renderer.render(scene, camera);
+      camera.position.x -= sx;
+      camera.position.y -= sy;
+      shakeAmount *= Math.max(0, 1 - dt * 11);
+    } else {
+      shakeAmount = 0;
+      renderer.render(scene, camera);
+    }
   }
 
   rafId = requestAnimationFrame(loop);
@@ -1072,32 +1214,60 @@ export function createUnoScene3D(container, callbacks = {}) {
         setPreviewMode();
         return;
       }
-      direction = game.direction === -1 ? -1 : 1;
+      const nextDir = game.direction === -1 ? -1 : 1;
+      if (nextDir !== direction) {
+        direction = nextDir;
+        targetChevFlip = direction === 1 ? 0 : Math.PI;
+        chevSpeedBoost = 2.8;
+        triggerBurst(COLOR_HEX[game.activeColor] || COLOR_HEX.blue, true);
+      }
       targetAccent.setHex(COLOR_HEX[game.activeColor] || COLOR_HEX.blue);
       pendingDrawActive = game.pendingDraw > 0;
-      deckInteractive =
+      isMyTurn3D =
         game.status === "playing" &&
         game.currentPlayerId === viewerId &&
-        !game.drawnPlayableCardId;
+        !game.pendingRoulette;
+      mustDraw3D =
+        isMyTurn3D &&
+        !game.drawnPlayableCardId &&
+        (!game.playableIds || game.playableIds.length === 0);
+      deckInteractive = isMyTurn3D && !game.drawnPlayableCardId;
 
       updateDeckHeight(game.deckCount);
       rebuildDiscard(game.topDiscard);
       rebuildOpponents(game, viewerId);
 
-      // Trigger flying card animation on new action
+      // Trigger flying card animations & FX on new action
       const la = game.lastAction;
       const actionKey = la ? `${game.roundNumber}:${game.log?.length}:${la.type}:${la.card?.id || ""}:${la.playerId || ""}` : "";
       if (la && actionKey !== lastActionKey) {
         lastActionKey = actionKey;
-        if (["play", "action", "wild", "penalty", "win"].includes(la.type) && la.card) {
-          animateCardPlay(la.playerId, la.card, viewerId);
-          if (la.type === "penalty" || la.type === "wild" || la.type === "win") {
-            triggerBurst(COLOR_HEX[la.color] || COLOR_HEX.blue);
+        const burstCol = COLOR_HEX[la.color] || COLOR_HEX.blue;
+        if (["play", "action", "wild", "penalty", "roulette", "jump_in", "win"].includes(la.type) && la.card) {
+          animateCardPlay(la.playerId, la.card, viewerId, 0);
+          if (la.card.value === "discardAll" && la.discardedCount > 0) {
+            const extra = Math.min(5, la.discardedCount);
+            for (let i = 1; i <= extra; i++) {
+              animateCardPlay(la.playerId, { color: la.card.color, value: "0" }, viewerId, i * 65);
+            }
           }
-        } else if (["draw", "draw_pass", "penalty_draw"].includes(la.type)) {
-          animateCardDraw(la.playerId, viewerId);
+          if (la.type === "penalty" || la.type === "wild" || la.type === "roulette" || la.type === "jump_in" || la.type === "win") {
+            triggerBurst(burstCol, la.type === "win" || la.type === "roulette");
+            spawnSparks(new THREE.Vector3(DISCARD_POS.x, TABLE_TOP_Y + 0.3, DISCARD_POS.z), la.type === "jump_in" ? 0xfacc15 : burstCol, la.type === "win" ? 28 : 16);
+          }
+          if (la.type === "penalty" || la.type === "roulette") {
+            triggerShake(["wild6", "wild10", "wildRoulette"].includes(la.card.value) ? 0.28 : 0.16);
+          }
+        } else if (["draw", "draw_pass", "penalty_draw", "roulette_draw"].includes(la.type)) {
+          animateCardDraw(la.playerId, viewerId, la.count || 1);
+          if (la.type === "penalty_draw" || la.type === "roulette_draw") triggerShake(0.18);
         } else if (la.type === "uno") {
-          triggerBurst(0xff3b5c);
+          triggerBurst(0xff3b5c, true);
+          spawnSparks(new THREE.Vector3(0, TABLE_TOP_Y + 0.5, 0), 0xff7a18, 22);
+        } else if (la.type === "eliminated") {
+          triggerShake(0.32);
+          triggerBurst(0xe11d48, true);
+          spawnSparks(new THREE.Vector3(0, TABLE_TOP_Y + 0.5, 0), 0xe11d48, 24);
         }
       }
     },
